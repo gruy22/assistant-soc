@@ -1,0 +1,10 @@
+# Liste blanche : seuls api/ et data/ partent dans le contexte de build.
+*
+!api/
+!data/
+
+# Jamais dans l'image : environnement local et secrets
+api/.venv
+**/__pycache__
+**/.env
+**/.env.*

@@ -1,0 +1,13 @@
+# Copier ce fichier en terraform.tfvars (ignoré par git) et renseigner les valeurs.
+# Ne jamais commiter terraform.tfvars ni les fichiers *.tfstate : ils contiennent les secrets.
+
+# Obligatoire : clé API Google Gemini.
+# Alternative sans fichier : variable d'environnement TF_VAR_gemini_api_key.
+gemini_api_key = ""
+
+# Facultatif : valeurs par défaut adaptées à la VM Vagrant du projet.
+# vm_host              = "192.168.116.50"
+# vm_user              = "vagrant"
+# ssh_private_key_path = "../vagrant/.vagrant/machines/default/vmware_desktop/private_key"
+# ollama_url           = "http://192.168.116.1:11434"
+# api_port             = 8000

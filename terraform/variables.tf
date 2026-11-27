@@ -1,0 +1,56 @@
+# Aucune valeur secrète ici : les secrets se renseignent dans terraform.tfvars (ignoré par git)
+# ou par des variables d'environnement TF_VAR_<nom>. Voir terraform.tfvars.example.
+
+variable "vm_host" {
+  description = "Adresse IP de la VM cible (VM Vagrant, IP fixe sur le NAT VMware)"
+  type        = string
+  default     = "192.168.116.50"
+}
+
+variable "vm_user" {
+  description = "Utilisateur SSH de la VM (membre du groupe docker)"
+  type        = string
+  default     = "vagrant"
+}
+
+variable "ssh_private_key_path" {
+  description = "Chemin de la clé privée SSH de la VM (relatif au dossier terraform/ ou absolu). Seul le chemin est configuré, jamais la clé."
+  type        = string
+  default     = "../vagrant/.vagrant/machines/default/vmware_desktop/private_key"
+}
+
+variable "gemini_api_key" {
+  description = "Clé API Google Gemini"
+  type        = string
+  sensitive   = true
+  nullable    = false
+
+  validation {
+    condition     = length(trimspace(var.gemini_api_key)) > 0
+    error_message = "gemini_api_key est vide : la renseigner dans terraform.tfvars ou dans TF_VAR_gemini_api_key."
+  }
+}
+
+variable "ollama_url" {
+  description = "URL d'Ollama vue depuis le conteneur (par défaut : Ollama de Windows, joignable depuis la VM via VMnet8)"
+  type        = string
+  default     = "http://192.168.116.1:11434"
+}
+
+variable "api_port" {
+  description = "Port de la VM sur lequel l'API est publiée"
+  type        = number
+  default     = 8000
+}
+
+variable "image_name" {
+  description = "Nom de l'image Docker de l'API"
+  type        = string
+  default     = "assistant-soc-api"
+}
+
+variable "container_name" {
+  description = "Nom du conteneur de l'API"
+  type        = string
+  default     = "assistant-soc-api"
+}
