@@ -101,6 +101,34 @@ def summary() -> list[dict]:
     return sorted(groups.values(), key=lambda g: (g["provider"], g["mode"]))
 
 
+def latest_analyses(mode: str | None = None) -> list[dict]:
+    """Dernière analyse de chaque ticket pour chaque (fournisseur, mode), filtrable par mode."""
+    query = """
+        SELECT ticket_id, provider, model, mode, severity, duration_s
+        FROM analyses a
+        WHERE id = (SELECT MAX(id) FROM analyses b
+                    WHERE b.ticket_id = a.ticket_id AND b.provider = a.provider AND b.mode = a.mode)
+    """
+    params: list[str] = []
+    if mode:
+        query += " AND mode = ?"
+        params.append(mode)
+    with _connect() as conn:
+        return [dict(r) for r in conn.execute(query, params).fetchall()]
+
+
+def analyses_overview(mode: str | None = None) -> dict:
+    """Toutes les analyses enregistrées (historique compris) : nombre et durée moyenne."""
+    query = "SELECT COUNT(*) AS n, AVG(duration_s) AS avg FROM analyses"
+    params: list[str] = []
+    if mode:
+        query += " WHERE mode = ?"
+        params.append(mode)
+    with _connect() as conn:
+        row = conn.execute(query, params).fetchone()
+    return {"analyses_total": row["n"], "avg_duration_s": round(row["avg"], 1) if row["avg"] is not None else None}
+
+
 def list_analyses(
     ticket_id: str | None = None, provider: str | None = None, mode: str | None = None, limit: int = 100
 ) -> list[dict]:

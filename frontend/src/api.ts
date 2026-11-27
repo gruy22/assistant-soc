@@ -60,7 +60,39 @@ export interface Analysis {
   analysed_at: string
 }
 
-export const SEVERITIES = ['HIGH', 'MEDIUM', 'LOW', 'INCERTITUDE', 'NON RECONNUE', 'ERREUR'] as const
+export interface StatsGroup {
+  provider: string
+  mode: Mode
+  model: string
+  analysed: number
+  severities: Record<string, number>
+  avg_duration_s?: number
+}
+
+export interface Stats {
+  tickets_total: number
+  mode: Mode | null
+  overview: {
+    tickets_analysed: number
+    analyses_total: number
+    latest_total: number
+    high_share: number | null
+    avg_duration_s: number | null
+  }
+  groups: StatsGroup[]
+  by_category: { category: string; tickets: number; groups: StatsGroup[] }[]
+  whitelisted: { tickets: number; groups: StatsGroup[] }
+  agreement: {
+    mode: Mode
+    a: string
+    b: string
+    common: number
+    same: number
+    matrix: Record<string, Record<string, number>>
+  }[]
+}
+
+export const SEVERITIES =['HIGH', 'MEDIUM', 'LOW', 'INCERTITUDE', 'NON RECONNUE', 'ERREUR'] as const
 
 // FastAPI renvoie `detail` en texte (erreurs métier) ou en liste (erreurs de validation 422)
 function errorMessage(data: unknown, fallback: string): string {
@@ -98,6 +130,8 @@ export const api = {
     request<Job>(`/playground/analysis/${encodeURIComponent(provider)}/stop`, { method: 'POST' }),
 
   summary: () => request<Summary>('/triage/summary'),
+
+  stats: (mode: Mode | '') => request<Stats>(`/triage/stats${mode ? `?mode=${mode}` : ''}`),
 
   analyses: (filters: { ticket_id?: string; provider?: string; mode?: string; limit?: number }) => {
     const params = new URLSearchParams()

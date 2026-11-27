@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 import db
+import stats
 import triage
 from llm.clients import PROVIDERS
 
@@ -33,6 +34,12 @@ def triage_ticket(request: TriageRequest) -> dict:
 def summary() -> dict:
     """Tickets déjà analysés et répartition des sévérités, par fournisseur et par mode."""
     return {"tickets_total": len(triage.load_tickets()), "groups": db.summary()}
+
+
+@router.get("/stats")
+def statistics(mode: triage.Mode | None = None) -> dict:
+    """Statistiques de l'écran Statistiques (dernière analyse de chaque ticket par modèle et mode)."""
+    return stats.compute(mode)
 
 
 @router.get("/analysed")

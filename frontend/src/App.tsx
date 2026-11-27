@@ -3,12 +3,14 @@ import { api, type Providers } from './api'
 import { AnalysisPanel } from './components/AnalysisPanel'
 import { Chat } from './components/Chat'
 import { Results } from './components/Results'
+import { Stats } from './components/Stats'
 import { loadPref, savePref } from './format'
 
 const TABS = [
   { id: 'chat', label: 'Chat' },
   { id: 'analysis', label: 'Analyse des tickets' },
   { id: 'results', label: 'Résultats' },
+  { id: 'stats', label: 'Statistiques' },
 ] as const
 
 type Tab = (typeof TABS)[number]['id']
@@ -52,6 +54,9 @@ export default function App() {
       </div>
       <div className="screen scroll" hidden={tab !== 'results'}>
         <Results providers={providers} active={tab === 'results'} />
+      </div>
+      <div className="screen scroll" hidden={tab !== 'stats'}>
+        <Stats active={tab === 'stats'} />
       </div>
     </div>
   )
