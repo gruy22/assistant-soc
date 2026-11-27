@@ -5,25 +5,29 @@ import { formatDuration } from '../format'
 import { humanizeError, MODE_LABEL, modeLabel, severityLabel } from '../labels'
 import { SEVERITY_ORDER } from '../severity'
 import { useTooltip } from '../useTooltip'
-import { DataTable, SeverityBar, SeverityLegend } from './charts'
+import { DataTable, Donut, Dumbbell, Gauge, SeverityLegend, type DumbbellRow } from './charts'
 
 type ModeFilter = '' | 'rapide' | 'complet'
 type Pair = StatsData['agreement'][number]
 
-const DISAGREEMENTS_SHOWN = 8
+const DISAGREEMENTS_SHOWN = 6
+const MODES: { value: ModeFilter; label: string }[] = [
+  { value: '', label: 'Toutes' },
+  { value: 'rapide', label: MODE_LABEL.rapide },
+  { value: 'complet', label: MODE_LABEL.complet },
+]
 
 const groupKey = (g: { provider: string; mode: string }) => `${g.provider}/${g.mode}`
 const share = (n: number, total: number) => (total ? n / total : 0)
 const percent = (x: number) => `${Math.round(x * 100)} %`
-
-/** Palier de la grille par catégorie : 0 (aucun HIGH) à 5 (plus de 80 % en HIGH). */
-const hotLevel = (x: number) => (x <= 0 ? 0 : Math.min(5, Math.ceil(x * 5)))
+const mean = (points: { value: number }[]) => (points.length ? points.reduce((a, p) => a + p.value, 0) / points.length : -1)
 
 /** Indicateurs d'un modèle (pour une profondeur) : ce qui permet de le comparer aux autres. */
 interface ModelFacts {
   g: StatsGroup
   high: number // part des tickets classés HIGH
   fp: number | null // part des fausses alertes connues classées HIGH (null : aucune triée)
+  fpHigh: number
   fpCount: number
 }
 
@@ -34,6 +38,7 @@ const factsOf = (data: StatsData): ModelFacts[] =>
       g,
       high: share(g.severities.HIGH ?? 0, g.analysed),
       fp: w ? share(w.severities.HIGH ?? 0, w.analysed) : null,
+      fpHigh: w?.severities.HIGH ?? 0,
       fpCount: w?.analysed ?? 0,
     }
   })
@@ -52,10 +57,10 @@ function headline(facts: ModelFacts[], name: (g: StatsGroup) => string): string 
   const ranked = [...facts].sort((a, b) => (a.fp ?? 2) - (b.fp ?? 2) || a.high - b.high)
   const [a, b] = ranked
   if (a.fp != null && b.fp != null && a.fp < b.fp) {
-    return `${name(a.g)} est le plus fiable : il classe ${percent(a.fp)} des fausses alertes connues en HIGH, contre ${percent(b.fp)} pour ${name(b.g)}.`
+    return `${name(a.g)} est le plus fiable : ${percent(a.fp)} des fausses alertes connues classées HIGH, contre ${percent(b.fp)} pour ${name(b.g)}.`
   }
   if (a.high < b.high) {
-    const fpNote = a.fp === 0 && b.fp === 0 ? ' Aucun des deux ne classe de fausse alerte connue en HIGH.' : ''
+    const fpNote = a.fp === 0 && b.fp === 0 ? ' Aucun ne classe de fausse alerte connue en HIGH.' : ''
     return `${name(a.g)} est le plus nuancé : ${percent(a.high)} de ses tickets en HIGH, contre ${percent(b.high)} pour ${name(b.g)}.${fpNote}`
   }
   return 'Les modèles classent les tickets de façon très proche.'
@@ -63,7 +68,7 @@ function headline(facts: ModelFacts[], name: (g: StatsGroup) => string): string 
 
 /** Tableau de bord : quel modèle croire, quels incidents sont graves, où les modèles divergent. */
 export function Stats({ active }: { active: boolean }) {
-  const { tickets, openTicket } = useApp()
+  const { providers, tickets, openTicket } = useApp()
   const [mode, setMode] = useState<ModeFilter>('')
   const [loaded, setLoaded] = useState<{ key: string; data: StatsData | null; error: string | null } | null>(null)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
@@ -87,6 +92,9 @@ export function Stats({ active }: { active: boolean }) {
 
   const data = loaded?.data
   const total = data?.tickets_total ?? 0
+  // La couleur suit le modèle (ordre fixe de l'API), jamais son rang dans l'affichage
+  const order = Object.keys(providers)
+  const slot = (provider: string) => (Math.max(0, order.indexOf(provider)) % 3) + 1
   // La profondeur n'est nommée que si plusieurs profondeurs sont affichées ensemble
   const mixed = new Set(data?.groups.map((g) => g.mode)).size > 1
   const name = (g: { provider: string; mode: string }) =>
@@ -94,6 +102,7 @@ export function Stats({ active }: { active: boolean }) {
   const facts = data ? factsOf(data) : []
   const bestFp = bestIndex(facts.map((f) => f.fp))
   const bestSpeed = bestIndex(facts.map((f) => f.g.avg_duration_s))
+  const bestPair = data?.agreement.length ? [...data.agreement].sort((a, b) => b.common - a.common)[0] : null
 
   const toggle = (k: string) =>
     setExpanded((s) => {
@@ -104,27 +113,46 @@ export function Stats({ active }: { active: boolean }) {
     })
 
   // Catégories : les plus souvent classées HIGH en haut, celles qu'aucun modèle n'a triées en bas
-  const maxHigh = (c: StatsData['by_category'][number]) =>
-    c.groups.length ? Math.max(...c.groups.map((g) => share(g.severities.HIGH ?? 0, g.analysed))) : -1
-  const categories = data ? [...data.by_category].sort((a, b) => maxHigh(b) - maxHigh(a) || b.tickets - a.tickets) : []
+  const categoryRows: DumbbellRow[] = data
+    ? data.by_category
+        .map((c) => ({
+          label: c.category,
+          note: `${c.tickets} tickets`,
+          points: data.groups
+            .map((g) => {
+              const cg = c.groups.find((x) => groupKey(x) === groupKey(g))
+              return cg
+                ? {
+                    key: groupKey(g),
+                    name: name(g),
+                    slot: slot(g.provider),
+                    hollow: mixed && g.mode === 'complet',
+                    value: share(cg.severities.HIGH ?? 0, cg.analysed),
+                    n: cg.analysed,
+                  }
+                : null
+            })
+            .filter((p) => p != null),
+        }))
+        // Les catégories jugées les plus graves en haut (moyenne des modèles), puis les autres
+        .sort((a, b) => mean(b.points) - mean(a.points) || a.label.localeCompare(b.label))
+    : []
 
   return (
-    <div className="page">
-      <header className="page-head">
-        <h1>Tableau de bord</h1>
-        <p>Ce que disent les tris enregistrés : quel modèle croire, quels incidents sont graves, où les modèles divergent.</p>
+    <div className="page dash">
+      <header className="dash-head">
+        <div>
+          <h1>Tableau de bord</h1>
+          <p>Quel modèle croire, quels incidents sont graves, où les modèles divergent.</p>
+        </div>
+        <div className="segmented" role="group" aria-label="Profondeur d'analyse">
+          {MODES.map((m) => (
+            <button key={m.value} type="button" aria-pressed={mode === m.value} onClick={() => setMode(m.value)}>
+              {m.label}
+            </button>
+          ))}
+        </div>
       </header>
-
-      <div className="filters">
-        <label className="field">
-          Profondeur
-          <select className="select" value={mode} onChange={(e) => setMode(e.target.value as ModeFilter)}>
-            <option value="">Toutes</option>
-            <option value="rapide">{MODE_LABEL.rapide}</option>
-            <option value="complet">{MODE_LABEL.complet}</option>
-          </select>
-        </label>
-      </div>
 
       {loaded?.error && <p className="notice notice-error">{loaded.error}</p>}
 
@@ -134,70 +162,91 @@ export function Stats({ active }: { active: boolean }) {
 
       {data && data.groups.length > 0 && (
         // Pendant un rechargement, l'affichage précédent reste visible, atténué (pas de saut)
-        <div className={loading ? 'stale' : ''}>
-          <p className="insight">{headline(facts, name)}</p>
+        <div className={`dash-body${loading ? ' stale' : ''}`} key={key}>
+          <section className="dash-hero" aria-label="Synthèse">
+            <p className="dash-insight">{headline(facts, name)}</p>
+            <dl className="dash-kpis">
+              <div>
+                <dt>Tickets triés</dt>
+                <dd>
+                  {data.overview.tickets_analysed}
+                  <small> / {total}</small>
+                </dd>
+                <div className="kpi-meter" aria-hidden="true">
+                  <span style={{ width: `${share(data.overview.tickets_analysed, total) * 100}%` }} />
+                </div>
+              </div>
+              <div>
+                <dt>Modèles comparés</dt>
+                <dd>{new Set(data.groups.map((g) => g.provider)).size}</dd>
+              </div>
+              <div>
+                <dt>Accord entre modèles</dt>
+                <dd>{bestPair ? percent(share(bestPair.same, bestPair.common)) : '—'}</dd>
+              </div>
+            </dl>
+          </section>
 
-          <section className="block" aria-labelledby="q-models">
-            <h2 id="q-models">Quel modèle croire ?</h2>
-            <p className="block-lead">
-              Le vrai test : les {data.whitelisted.tickets} tickets autorisés par la DSI sont des fausses alertes connues. Un
-              modèle fiable ne les classe pas HIGH, et ne classe pas tout en HIGH.
-            </p>
+          <section className="dash-section" aria-labelledby="q-models">
+            <div className="dash-section-head">
+              <h2 id="q-models">Quel modèle croire ?</h2>
+              <p>
+                Les {data.whitelisted.tickets} tickets autorisés par la DSI sont des fausses alertes connues : un modèle fiable
+                ne les classe pas HIGH, et ne classe pas tout en HIGH.
+              </p>
+            </div>
             <div className="model-cards">
               {facts.map((f, i) => (
-                <article key={groupKey(f.g)} className="model-card">
+                <article key={groupKey(f.g)} className={`model-card model-${slot(f.g.provider)}`}>
                   <header>
-                    <h3>{f.g.provider}</h3>
-                    <p>
-                      {modeLabel(f.g.mode)}, {f.g.model}
-                    </p>
-                  </header>
-                  <dl className="model-metrics">
-                    <div className={i === bestFp ? 'is-best' : ''}>
-                      <dt>Fausses alertes classées HIGH</dt>
-                      <dd>
-                        {f.fp == null ? '—' : percent(f.fp)}
-                        <small>
-                          {f.fp == null ? 'aucune triée' : `sur ${f.fpCount} connues`}
-                          {i === bestFp && <span className="best">le plus bas</span>}
-                        </small>
-                      </dd>
-                    </div>
+                    <span className={`model-dot model-${slot(f.g.provider)}`} aria-hidden="true" />
                     <div>
-                      <dt>Tickets classés HIGH</dt>
-                      <dd>
-                        {percent(f.high)}
-                        <small>sur {f.g.analysed} triés</small>
-                      </dd>
+                      <h3>{f.g.provider}</h3>
+                      <p>
+                        {modeLabel(f.g.mode)}, {f.g.model}
+                      </p>
                     </div>
-                    <div className={i === bestSpeed ? 'is-best' : ''}>
-                      <dt>Temps par ticket</dt>
-                      <dd>
-                        {formatDuration(f.g.avg_duration_s ?? null)}
-                        <small>
-                          en moyenne
-                          {i === bestSpeed && <span className="best">le plus rapide</span>}
-                        </small>
-                      </dd>
-                    </div>
-                  </dl>
-                  <div className="model-split">
-                    <span className="model-split-label">Répartition des sévérités</span>
-                    <SeverityBar severities={f.g.severities} label={`Sévérités, ${name(f.g)}`} bind={bind} tall />
+                  </header>
+                  <div className="model-body">
+                    <Donut
+                      severities={f.g.severities}
+                      label={`Sévérités données par ${name(f.g)}`}
+                      value={percent(f.high)}
+                      caption="en HIGH"
+                    />
+                    <dl className="model-metrics">
+                      <div className={i === bestFp ? 'is-best' : ''}>
+                        <dt>Fausses alertes en HIGH</dt>
+                        <dd>
+                          {f.fp == null ? '—' : f.fpHigh}
+                          {f.fp != null && <small> / {f.fpCount}</small>}
+                        </dd>
+                        {i === bestFp && <span className="best">le plus fiable</span>}
+                      </div>
+                      <div className={i === bestSpeed ? 'is-best' : ''}>
+                        <dt>Temps par ticket</dt>
+                        <dd>{formatDuration(f.g.avg_duration_s ?? null)}</dd>
+                        {i === bestSpeed && <span className="best">le plus rapide</span>}
+                      </div>
+                      <div>
+                        <dt>Tickets triés</dt>
+                        <dd>
+                          {f.g.analysed}
+                          <small> / {total}</small>
+                        </dd>
+                      </div>
+                    </dl>
                   </div>
-                  <p className="model-coverage">
-                    {f.g.analysed} tickets triés sur {total}
-                  </p>
                 </article>
               ))}
             </div>
             <SeverityLegend present={new Set(data.groups.flatMap((g) => Object.keys(g.severities)))} />
             <DataTable
-              head={['Modèle', 'Fausses alertes en HIGH', 'Tickets en HIGH', 'Temps par ticket', 'Tickets triés', ...SEVERITY_ORDER.map(severityLabel)]}
+              head={['Modèle', 'Tickets en HIGH', 'Fausses alertes en HIGH', 'Temps par ticket', 'Tickets triés', ...SEVERITY_ORDER.map(severityLabel)]}
               rows={facts.map((f) => [
                 `${f.g.provider}, ${modeLabel(f.g.mode).toLowerCase()}`,
-                f.fp == null ? '—' : `${percent(f.fp)} (${f.fpCount})`,
                 percent(f.high),
+                f.fp == null ? '—' : `${f.fpHigh} sur ${f.fpCount}`,
                 formatDuration(f.g.avg_duration_s ?? null),
                 f.g.analysed,
                 ...SEVERITY_ORDER.map((s) => f.g.severities[s] ?? 0),
@@ -205,69 +254,23 @@ export function Stats({ active }: { active: boolean }) {
             />
           </section>
 
-          <section className="block" aria-labelledby="q-categories">
-            <h2 id="q-categories">Quels incidents sont graves ?</h2>
-            <p className="block-lead">
-              Part des tickets classés HIGH, par catégorie. Un C2 beaconing devrait être tout rouge, un faux positif de la DSI
-              presque vide.
-            </p>
-            <div className="table-wrap">
-              <table className="hot-grid">
-                <caption className="sr-only">Part des tickets classés HIGH par catégorie et par modèle</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Catégorie</th>
-                    {data.groups.map((g) => (
-                      <th key={groupKey(g)} scope="col">
-                        {g.provider}
-                        {mixed && <small>{modeLabel(g.mode)}</small>}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {categories.map((c) => (
-                    <tr key={c.category}>
-                      <th scope="row">
-                        {c.category}
-                        <small>{c.tickets} tickets</small>
-                      </th>
-                      {data.groups.map((g) => {
-                        const cg = c.groups.find((x) => groupKey(x) === groupKey(g))
-                        if (!cg) {
-                          return (
-                            <td key={groupKey(g)} className="hot-none">
-                              <span aria-hidden="true">—</span>
-                              <span className="sr-only">pas encore trié</span>
-                            </td>
-                          )
-                        }
-                        const x = share(cg.severities.HIGH ?? 0, cg.analysed)
-                        const detail = SEVERITY_ORDER.filter((s) => cg.severities[s])
-                          .map((s) => `${severityLabel(s)} ${cg.severities[s]}`)
-                          .join(', ')
-                        return (
-                          <td
-                            key={groupKey(g)}
-                            className={`hot hot-${hotLevel(x)}`}
-                            {...bind(`${c.category}, ${name(g)} : ${detail}`)}
-                          >
-                            <b>{percent(x)}</b>
-                            <small>sur {cg.analysed}</small>
-                          </td>
-                        )
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+          <section className="dash-section" aria-labelledby="q-categories">
+            <div className="dash-section-head">
+              <h2 id="q-categories">Quels incidents sont graves ?</h2>
+              <p>
+                Part des tickets classés HIGH, par catégorie. Plus le trait est long, plus les modèles divergent.
+              </p>
             </div>
-            <div className="hot-scale" aria-hidden="true">
-              <span>0 %</span>
-              {[0, 1, 2, 3, 4, 5].map((l) => (
-                <i key={l} className={`hot-${l}`} />
-              ))}
-              <span>100 % classés HIGH</span>
+            <div className="panel">
+              <ul className="model-legend" aria-label="Modèles">
+                {data.groups.map((g) => (
+                  <li key={groupKey(g)}>
+                    <i className={`model-dot model-${slot(g.provider)}${mixed && g.mode === 'complet' ? ' hollow' : ''}`} />
+                    {name(g)}
+                  </li>
+                ))}
+              </ul>
+              <Dumbbell rows={categoryRows} bind={bind} unit="classés HIGH" />
             </div>
             <DataTable
               head={['Catégorie et modèle', ...SEVERITY_ORDER.map(severityLabel), 'Total']}
@@ -281,14 +284,13 @@ export function Stats({ active }: { active: boolean }) {
             />
           </section>
 
-          <section className="block" aria-labelledby="q-agreement">
-            <h2 id="q-agreement">Où les modèles ne sont-ils pas d'accord ?</h2>
-            <p className="block-lead">
-              Sur les tickets triés par deux modèles avec la même profondeur. Les désaccords sont les tickets à revoir à la main,
-              les plus grands écarts d'abord.
-            </p>
+          <section className="dash-section" aria-labelledby="q-agreement">
+            <div className="dash-section-head">
+              <h2 id="q-agreement">Où les modèles ne sont-ils pas d'accord ?</h2>
+              <p>Les tickets à revoir à la main, les plus grands écarts d'abord. Un clic ouvre le ticket.</p>
+            </div>
             {data.agreement.length === 0 ? (
-              <p className="muted">Aucun ticket n'a encore été trié par deux modèles avec la même profondeur.</p>
+              <p className="empty">Aucun ticket n'a encore été trié par deux modèles avec la même profondeur.</p>
             ) : (
               <div className="agreements">
                 {data.agreement.map((p) => (
@@ -296,6 +298,7 @@ export function Stats({ active }: { active: boolean }) {
                     key={`${p.a}-${p.b}-${p.mode}`}
                     p={p}
                     mixed={mixed}
+                    slot={slot}
                     open={expanded.has(`${p.a}-${p.b}-${p.mode}`)}
                     onToggle={() => toggle(`${p.a}-${p.b}-${p.mode}`)}
                     category={(id) => tickets.get(id)?.category}
@@ -315,6 +318,7 @@ export function Stats({ active }: { active: boolean }) {
 function Agreement({
   p,
   mixed,
+  slot,
   open,
   onToggle,
   category,
@@ -322,6 +326,7 @@ function Agreement({
 }: {
   p: Pair
   mixed: boolean
+  slot: (provider: string) => number
   open: boolean
   onToggle: () => void
   category: (id: string) => string | undefined
@@ -330,27 +335,40 @@ function Agreement({
   const list = p.disagreements ?? []
   const shown = open ? list : list.slice(0, DISAGREEMENTS_SHOWN)
   const agree = share(p.same, p.common)
-  // Sévérités présentes en ligne ou en colonne du tableau croisé
-  const rowsSev = SEVERITY_ORDER.filter((s) => p.matrix[s] || Object.values(p.matrix).some((row) => row[s]))
+  const sevs = SEVERITY_ORDER.filter((s) => p.matrix[s] || Object.values(p.matrix).some((row) => row[s]))
   return (
-    <div className="agreement">
-      <div className="agreement-head">
-        <h3>
-          {p.a} et {p.b}
-          {mixed && <small>{modeLabel(p.mode)}</small>}
-        </h3>
-        <p className="agree-figure">
-          {percent(agree)} <small>d'accord</small>
-        </p>
+    <div className="panel agreement">
+      <div className="agreement-summary">
+        <Gauge value={agree} caption="d'accord" label={`${percent(agree)} d'accord entre ${p.a} et ${p.b}`} />
+        <div>
+          <h3>
+            <span className={`model-dot model-${slot(p.a)}`} aria-hidden="true" /> {p.a}
+            <span className="vs">et</span>
+            <span className={`model-dot model-${slot(p.b)}`} aria-hidden="true" /> {p.b}
+          </h3>
+          {mixed && <p className="muted">{modeLabel(p.mode)}</p>}
+          <p className="agree-caption">
+            Même sévérité pour <strong>{p.same}</strong> des {p.common} tickets triés par les deux.{' '}
+            <strong className="to-review">{p.common - p.same} à revoir.</strong>
+          </p>
+        </div>
       </div>
-      <div className="agree-bar" role="img" aria-label={`${p.same} tickets en accord, ${p.common - p.same} en désaccord`}>
-        <span className="agree-yes" style={{ flexGrow: p.same }} />
-        <span className="agree-no" style={{ flexGrow: p.common - p.same }} />
-      </div>
-      <p className="agree-caption">
-        {p.same} tickets en accord, <strong>{p.common - p.same} à revoir</strong> sur {p.common} triés par les deux
-      </p>
 
+      {list.length > 0 && (
+        <div className="disagreements-head" aria-hidden="true">
+          <span>Ticket</span>
+          <span className="verdicts">
+            <span className="who">
+              <i className={`model-dot model-${slot(p.a)}`} />
+              {p.a}
+            </span>
+            <span className="who">
+              <i className={`model-dot model-${slot(p.b)}`} />
+              {p.b}
+            </span>
+          </span>
+        </div>
+      )}
       {list.length > 0 && (
         <ul className="disagreements">
           {shown.map((d) => (
@@ -359,13 +377,14 @@ function Agreement({
                 <span className="ticket-id num">{d.ticket_id}</span>
                 <span className="cat">{category(d.ticket_id) ?? 'Ticket'}</span>
                 <span className="verdicts">
-                  <span className="verdict">
-                    <span className="who">{p.a}</span>
-                    <span className={`badge sev-${d.a.replace(' ', '-')}`}>{severityLabel(d.a)}</span>
+                  <span className={`badge sev-${d.a.replace(' ', '-')}`} aria-hidden="true">
+                    {severityLabel(d.a)}
                   </span>
-                  <span className="verdict">
-                    <span className="who">{p.b}</span>
-                    <span className={`badge sev-${d.b.replace(' ', '-')}`}>{severityLabel(d.b)}</span>
+                  <span className={`badge sev-${d.b.replace(' ', '-')}`} aria-hidden="true">
+                    {severityLabel(d.b)}
+                  </span>
+                  <span className="sr-only">
+                    {p.a} {severityLabel(d.a)}, {p.b} {severityLabel(d.b)}
                   </span>
                 </span>
               </button>
@@ -380,8 +399,8 @@ function Agreement({
       )}
 
       <DataTable
-        head={[`${p.a} (lignes) / ${p.b} (colonnes)`, ...rowsSev.map(severityLabel)]}
-        rows={rowsSev.map((r) => [severityLabel(r), ...rowsSev.map((c) => p.matrix[r]?.[c] ?? 0)])}
+        head={[`${p.a} (lignes) / ${p.b} (colonnes)`, ...sevs.map(severityLabel)]}
+        rows={sevs.map((r) => [severityLabel(r), ...sevs.map((c) => p.matrix[r]?.[c] ?? 0)])}
       />
     </div>
   )
