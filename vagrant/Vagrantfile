@@ -1,0 +1,70 @@
+# -*- mode: ruby -*-
+# VM Debian 13 (trixie) sous VMware Workstation : 4 Go de RAM, disque de 64 Go,
+# IP fixe 192.168.116.50 sur le réseau NAT de VMware (VMnet8, 192.168.116.0/24).
+#
+# Prérequis (une seule fois) :
+#   1. Vagrant VMware Utility (MSI, à installer en administrateur) :
+#      https://developer.hashicorp.com/vagrant/install/vmware
+#   2. vagrant plugin install vagrant-vmware-desktop
+#
+# Lancement, depuis ce dossier : vagrant up
+# Connexion : vagrant ssh  (ou ssh vagrant@192.168.116.50, mot de passe « vagrant »)
+
+# Fichiers de la VM sur D: (C: manque de place). La box et le plugin sont stockés
+# dans VAGRANT_HOME, à placer aussi sur D: (variable d'environnement D:\Vagrant).
+VM_DIR = "D:/VM/vagrant"
+
+# `vagrant up` utilise VMware sans avoir à préciser --provider
+ENV["VAGRANT_DEFAULT_PROVIDER"] ||= "vmware_desktop"
+
+Vagrant.configure("2") do |config|
+  config.vm.box = "bento/debian-13"
+  config.vm.hostname = "debian13"
+
+  # La box est livrée avec un disque de 64 Go et Vagrant ne sait pas réduire un disque :
+  # 50 Go est impossible avec cette box. Le disque est dynamique, il n'occupe sur D: que
+  # l'espace réellement utilisé. Pour l'agrandir, augmenter cette taille : le script
+  # « agrandir-disque » ci-dessous étend alors la partition et le volume racine.
+  config.vm.disk :disk, size: "64GB", primary: true
+
+  config.vm.provider "vmware_desktop" do |v|
+    v.vmx["memsize"] = "4096"
+    v.vmx["numvcpus"] = "2"
+    v.vmx["displayName"] = "debian13-vagrant"
+    v.gui = false
+    v.clone_directory = VM_DIR
+    # Copie complète plutôt que clone lié : le disque doit pouvoir être agrandi
+    # sans dépendre du disque de la box
+    v.linked_clone = false
+
+    # IP fixe sur le NAT : la Vagrant VMware Utility réserve cette adresse pour
+    # cette adresse MAC dans le DHCP de VMnet8. MAC statique VMware : 00:50:56:00:00:00 à 00:50:56:3F:FF:FF.
+    # .50 est hors de la plage DHCP dynamique de VMware (.128 à .254).
+    v.base_mac = "00:50:56:2A:10:50"
+    v.base_address = "192.168.116.50"
+  end
+
+  # Le disque passe à 50 Go mais pas le système de fichiers : on étend la partition,
+  # le volume physique LVM puis le volume racine (la box bento utilise LVM).
+  config.vm.provision "shell", name: "agrandir-disque", inline: <<-SHELL
+    set -eu
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    apt-get install -y -qq cloud-guest-utils >/dev/null   # fournit growpart
+
+    PV=$(pvs --noheadings -o pv_name | head -n1 | tr -d ' ')
+    DISK=/dev/$(lsblk -dno PKNAME "$PV")   # -d : sans lister les volumes LVM contenus
+    PART=$(cat /sys/class/block/$(basename "$PV")/partition)
+
+    # Partition logique (n° >= 5) : il faut d'abord agrandir la partition étendue qui la contient
+    if [ "$PART" -ge 5 ]; then
+      # Partition étendue : type MBR 0x5, 0xf ou 0x85
+      EXT=$(lsblk -lnpo NAME,PARTTYPE "$DISK" | awk '$2 ~ /^0x(5|f|85)$/ {print $1}')
+      [ -n "$EXT" ] && growpart "$DISK" "$(cat /sys/class/block/$(basename "$EXT")/partition)" || true
+    fi
+    growpart "$DISK" "$PART" || true          # « NOCHANGE » si déjà à la taille maximale
+    pvresize "$PV"
+    lvextend -r -l +100%FREE "$(findmnt -n -o SOURCE /)" || true
+    df -h /
+  SHELL
+end

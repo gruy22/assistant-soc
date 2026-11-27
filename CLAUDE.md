@@ -44,6 +44,7 @@ Fonctions de l'API :
 - `routers/` : seulement `playground.py` pour l'instant ; `/triage`, `/chat`, `/summarize` restent à faire. `rag/` ne contient qu'une docstring.
 - `data/tickets.json` : 500 tickets SOC fictifs fournis par le cours (champs communs `id`, `timestamp`, `source`, `category`, `host`, `event`, plus des champs selon la catégorie ; pas de champ de sévérité). `cve.json` est une liste vide, `runbooks/` est vide.
 - `frontend/` et `terraform/` : vides (jours 6 et 3).
+- `vagrant/Vagrantfile` : VM Debian 13 (`bento/debian-13`) pour VMware Workstation (`vmware_desktop`), 4 Go de RAM, 2 vCPU, disque principal 64 Go (taille du disque de la box : 50 Go demandés impossibles, Vagrant ne réduit pas un disque ; `config.vm.disk ... primary: true` + provisionnement « agrandir-disque » qui étend partition étendue, partition LVM, PV et volume racine si la taille est augmentée), IP fixe `192.168.116.50` sur le NAT VMnet8 via `base_mac` + `base_address` (réservation DHCP faite par la Vagrant VMware Utility). Fichiers de la VM dans `D:/VM/vagrant` (`clone_directory`, copie complète, ≈ 6,6 Go). VM créée et vérifiée le 27/11/2026 (Debian 13.1, IP .50, accès Internet). Commandes Vagrant à lancer avec `VAGRANT_HOME=D:\Vagrant` dans le shell (variable utilisateur, absente des shells ouverts avant). Au premier `vagrant up`, erreur transitoire « communications error with the Vagrant VMware Utility » : relancer suffit. Prérequis : Vagrant VMware Utility (MSI admin) + `vagrant plugin install vagrant-vmware-desktop`. `VAGRANT_HOME` = `D:\Vagrant` (variable utilisateur) pour garder box et plugins hors de C:.
 
 Le cours avance étape par étape : ne pas écrire de code ni générer de données sans demande explicite de l'utilisateur.
 
@@ -74,7 +75,8 @@ Commandes (depuis `api/`) :
 ## Environnement de développement
 
 - Windows 11, PowerShell
-- Outils installés : git, GitHub CLI (`gh`, compte `gruy22`), Terraform, Node.js/npm, Python 3.12, uv, Ollama (0.40.18, mise à jour automatique)
+- Outils installés : git, GitHub CLI (`gh`, compte `gruy22`), Terraform, Node.js/npm, Python 3.12, uv, Ollama (0.40.18, mise à jour automatique), Vagrant 2.4.9, VMware Workstation 17.6 (réseaux : VMnet1 host-only 192.168.153.0/24, VMnet8 NAT 192.168.116.0/24)
+- Disque C: presque plein : tout ce qui est volumineux (modèles, VM, box) va sur D:.
 
 ## Conventions
 

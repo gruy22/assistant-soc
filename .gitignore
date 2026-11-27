@@ -44,3 +44,6 @@ yarn-error.log*
 Thumbs.db
 .vscode/
 .idea/
+
+# Vagrant (état local des VM)
+.vagrant/
