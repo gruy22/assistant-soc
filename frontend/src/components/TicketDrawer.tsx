@@ -1,8 +1,10 @@
+import { m } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import { api, type Analysis } from '../api'
 import { useApp } from '../appContext'
 import { formatDate } from '../format'
 import { humanizeError, modeLabel, severityLabel } from '../labels'
+import { EASE } from '../motion'
 import { FormattedText } from './FormattedText'
 import { Icon } from './Icon'
 
@@ -73,8 +75,24 @@ export function TicketDrawer({ id, onClose }: { id: string; onClose: () => void 
 
   return (
     <>
-      <div className="drawer-backdrop" onClick={onClose} />
-      <aside className="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+      <m.div
+        className="drawer-backdrop"
+        onClick={onClose}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.2 }}
+      />
+      <m.aside
+        className="drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="drawer-title"
+        initial={{ x: '100%' }}
+        animate={{ x: 0 }}
+        exit={{ x: '100%' }}
+        transition={{ duration: 0.32, ease: EASE }}
+      >
         <div className="drawer-head">
           <div>
             <h2 id="drawer-title">
@@ -138,7 +156,7 @@ export function TicketDrawer({ id, onClose }: { id: string; onClose: () => void 
             </article>
           ))}
         </div>
-      </aside>
+      </m.aside>
     </>
   )
 }

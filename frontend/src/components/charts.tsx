@@ -5,7 +5,6 @@
 import type { CSSProperties } from 'react'
 import { severityLabel } from '../labels'
 import { pct, SEVERITY_ORDER, sevClass } from '../severity'
-import type { Bind } from '../useTooltip'
 
 // --- Légende -------------------------------------------------------------------
 
@@ -139,80 +138,95 @@ export function Gauge({ value, label, caption, size = 132 }: { value: number; la
   )
 }
 
-// --- Haltères (comparaison de modèles sur une échelle 0-100 %) ----------------------
+// --- Tableau à barres (une colonne par modèle) ------------------------------------
 
-export interface DumbbellPoint {
+export interface BarColumn {
   key: string
-  name: string // nom affiché (infobulle, valeurs)
+  label: string
+  note?: string // profondeur, quand les deux sont affichées
   slot: number // couleur du modèle (1 à 3)
-  hollow?: boolean // seconde profondeur d'un même modèle : point creux
-  value: number // 0 à 1
-  n: number
 }
 
-export interface DumbbellRow {
+export interface BarRow {
   label: string
   note: string
-  points: DumbbellPoint[]
+  cells: Record<string, { value: number; n: number } | undefined> // value : 0 à 1
 }
 
-/** Une ligne par catégorie : un point par modèle sur l'échelle 0-100 %, reliés par un trait
- * (la longueur du trait = l'écart entre modèles). Valeurs écrites à droite. */
-export function Dumbbell({ rows, bind, unit }: { rows: DumbbellRow[]; bind: Bind; unit: string }) {
+/** Écart entre modèles sur une ligne, en points de pourcentage (null : moins de deux modèles). */
+const spread = (row: BarRow, columns: BarColumn[]) => {
+  const vals = columns.map((c) => row.cells[c.key]?.value).filter((v): v is number => v != null)
+  return vals.length > 1 ? Math.round((Math.max(...vals) - Math.min(...vals)) * 100) : null
+}
+
+/** Tableau lisible d'abord : chaque case écrit sa valeur, une barre fine de la couleur du modèle
+ * en donne l'ordre de grandeur, et la dernière colonne dit si les modèles sont d'accord. */
+export function BarTable({ columns, rows }: { columns: BarColumn[]; rows: BarRow[] }) {
   return (
-    <div className="dumbbell">
-      <div className="db-row db-axis" aria-hidden="true">
-        <span />
-        <div className="db-scale">
-          {[0, 25, 50, 75, 100].map((t) => (
-            <span key={t} style={{ left: `${t}%` }}>
-              {t} %
-            </span>
-          ))}
-        </div>
-        <span />
-      </div>
-      {rows.map((row, i) => {
-        const vals = row.points.map((p) => p.value)
-        const min = Math.min(...vals)
-        const max = Math.max(...vals)
-        return (
-          <div key={row.label} className="db-row" style={{ '--i': i } as CSSProperties}>
-            <div className="db-label">
-              {row.label}
-              <small>{row.note}</small>
-            </div>
-            <div className="db-track">
-              {row.points.length === 0 ? (
-                <span className="db-empty">Pas encore trié</span>
-              ) : (
-                <>
-                  {row.points.length > 1 && (
-                    <span className="db-span" style={{ left: `${min * 100}%`, width: `${(max - min) * 100}%` }} />
-                  )}
-                  {row.points.map((p, k) => (
-                    <span
-                      key={p.key}
-                      className={`db-dot model-${p.slot}${p.hollow ? ' hollow' : ''}`}
-                      // Léger décalage vertical par modèle : deux valeurs égales restent visibles
-                      style={{ left: `${p.value * 100}%`, '--dy': `${(k - (row.points.length - 1) / 2) * 7}px` } as CSSProperties}
-                      {...bind(`${row.label}, ${p.name} : ${Math.round(p.value * 100)} % ${unit} (sur ${p.n})`)}
-                    />
-                  ))}
-                </>
-              )}
-            </div>
-            <div className="db-values">
-              {row.points.map((p) => (
-                <span key={p.key}>
-                  <i className={`model-dot model-${p.slot}${p.hollow ? ' hollow' : ''}`} aria-hidden="true" />
-                  {Math.round(p.value * 100)} %
+    <div className="table-wrap">
+      <table className="bar-table">
+        <caption className="sr-only">Part des tickets classés HIGH, par catégorie et par modèle</caption>
+        <thead>
+          <tr>
+            <th scope="col">Catégorie</th>
+            {columns.map((c) => (
+              <th key={c.key} scope="col">
+                <span className="bt-model">
+                  <i className={`model-dot model-${c.slot}`} aria-hidden="true" />
+                  {c.label}
                 </span>
-              ))}
-            </div>
-          </div>
-        )
-      })}
+                {c.note && <small className="bt-note">{c.note}</small>}
+              </th>
+            ))}
+            {columns.length > 1 && <th scope="col">Entre modèles</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => {
+            const gap = spread(row, columns)
+            return (
+              <tr key={row.label}>
+                <th scope="row">
+                  {row.label}
+                  <small>{row.note}</small>
+                </th>
+                {columns.map((c) => {
+                  const cell = row.cells[c.key]
+                  return (
+                    <td key={c.key}>
+                      {cell ? (
+                        <div className="bt-cell">
+                          <span className="bt-value">
+                            {Math.round(cell.value * 100)} %<small>sur {cell.n}</small>
+                          </span>
+                          <span className={`bt-bar model-${c.slot}`} aria-hidden="true">
+                            <i style={{ width: `${cell.value * 100}%` }} />
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="bt-none">Pas encore trié</span>
+                      )}
+                    </td>
+                  )
+                })}
+                {columns.length > 1 && (
+                  <td>
+                    {gap == null ? (
+                      <span className="bt-none">—</span>
+                    ) : gap >= 50 ? (
+                      <span className="gap-chip strong">Fort désaccord, {gap} pts</span>
+                    ) : gap >= 20 ? (
+                      <span className="gap-chip">Désaccord, {gap} pts</span>
+                    ) : (
+                      <span className="gap-ok">D'accord</span>
+                    )}
+                  </td>
+                )}
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
     </div>
   )
 }

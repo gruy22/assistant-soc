@@ -1,9 +1,12 @@
+import { m } from 'motion/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type Analysis, type AnalysisState, type Mode } from '../api'
 import { useApp } from '../appContext'
 import { formatDuration, loadPref, savePref } from '../format'
 import { humanizeError, KIND_LABEL, MODE_LABEL, severityLabel, timeAgo } from '../labels'
 import { SEVERITY_ORDER } from '../severity'
+import { fadeUp } from '../motion'
+import { CountUp } from './CountUp'
 import { Icon } from './Icon'
 
 const POLL_MS = 2000
@@ -120,7 +123,9 @@ export function Triage({ active }: { active: boolean }) {
             'Chargement du tri…'
           ) : graves > 0 ? (
             <>
-              <span className="hero-count">{graves}</span> ticket{graves > 1 ? 's' : ''} grave{graves > 1 ? 's' : ''} à
+              <span className="hero-count">
+                <CountUp value={graves} />
+              </span> ticket{graves > 1 ? 's' : ''} grave{graves > 1 ? 's' : ''} à
               traiter
             </>
           ) : analysed > 0 ? (
@@ -267,10 +272,11 @@ export function Triage({ active }: { active: boolean }) {
         <p className="empty">Aucun ticket grave. Lancez un tri pour classer les tickets.</p>
       ) : (
         <ul className="priority">
-          {(data?.high ?? []).slice(0, PRIORITY_SHOWN).map((r) => {
+          {(data?.high ?? []).slice(0, PRIORITY_SHOWN).map((r, i) => {
             const t = tickets.get(r.ticket_id)
             return (
-              <li key={r.ticket_id}>
+              // Les lignes arrivent en cascade, puis glissent à leur place quand la liste change
+              <m.li key={r.ticket_id} layout {...fadeUp(Math.min(i, 10) * 0.03)}>
                 <button
                   type="button"
                   className={`priority-row${fresh.has(r.ticket_id) ? ' is-new' : ''}`}
@@ -284,7 +290,7 @@ export function Triage({ active }: { active: boolean }) {
                   </span>
                   <span className="when">{timeAgo(r.analysed_at)}</span>
                 </button>
-              </li>
+              </m.li>
             )
           })}
         </ul>

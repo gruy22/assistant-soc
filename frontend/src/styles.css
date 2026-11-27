@@ -189,11 +189,16 @@ code {
   color: var(--text);
   font-weight: 500;
   white-space: nowrap;
-  transition: background 0.15s var(--ease), border-color 0.15s var(--ease);
+  transition: background 0.15s var(--ease), border-color 0.15s var(--ease), transform 0.1s var(--ease);
 }
 
 .btn:hover:not(:disabled) {
   background: var(--surface-2);
+}
+
+/* Léger enfoncement au clic */
+.btn:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .btn-primary {
@@ -417,11 +422,22 @@ code {
 
 .nav-item[aria-current='page'] {
   color: var(--text);
+}
+
+/* Icône et libellé au-dessus de l'indicateur glissant */
+.nav-item > :not(.nav-indicator) {
+  position: relative;
+}
+
+/* Indicateur de l'écran ouvert : fond + voyant ambre, il glisse d'un écran à l'autre */
+.nav-indicator {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-sm);
   background: var(--surface-2);
 }
 
-/* Le voyant ambre marque l'écran ouvert */
-.nav-item[aria-current='page']::before {
+.nav-indicator::before {
   content: '';
   position: absolute;
   left: -16px;
@@ -497,6 +513,11 @@ code {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+}
+
+/* Volet d'un écran (fondu à l'ouverture) ; l'Assistant occupe toute la hauteur */
+.screen-pane.fill {
+  height: 100%;
 }
 
 .page {
@@ -584,8 +605,22 @@ code {
     font-weight: 500;
   }
 
+  .tabbar button {
+    position: relative;
+  }
+
   .tabbar button[aria-current='page'] {
     color: var(--accent);
+  }
+
+  .tab-indicator {
+    position: absolute;
+    top: 0;
+    left: 30%;
+    right: 30%;
+    height: 3px;
+    border-radius: 0 0 3px 3px;
+    background: var(--accent);
   }
 
   .page {
@@ -822,7 +857,6 @@ code {
   inset: 0;
   z-index: 20;
   background: rgb(6 10 15 / 0.55);
-  animation: fade 0.2s var(--ease);
 }
 
 .drawer {
@@ -837,7 +871,6 @@ code {
   background: var(--surface);
   border-left: 1px solid var(--line);
   box-shadow: var(--shadow-panel);
-  animation: slide-in 0.25s var(--ease);
 }
 
 @keyframes fade {
@@ -1270,9 +1303,24 @@ code {
   color: var(--text);
 }
 
+.segmented button {
+  position: relative;
+}
+
+.segmented button > span:not(.seg-pill) {
+  position: relative;
+}
+
 .segmented button[aria-pressed='true'] {
-  background: var(--surface-2);
   color: var(--text);
+}
+
+/* Pastille de la profondeur choisie : elle glisse d'une option à l'autre */
+.seg-pill {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--surface-2);
   box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 
@@ -1382,11 +1430,6 @@ code {
   height: 10px;
   border-radius: 50%;
   background: var(--model-c);
-}
-
-.model-dot.hollow {
-  background: transparent;
-  box-shadow: inset 0 0 0 2px var(--model-c);
 }
 
 .model-1 { --model-c: var(--model-1); }
@@ -1558,157 +1601,135 @@ code {
   }
 }
 
-/* Haltères : une ligne par catégorie, un point par modèle sur 0-100 % */
-.model-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 20px;
-  margin: 0 0 20px;
-  padding: 0;
-  list-style: none;
+.panel-flush {
+  padding: 8px 12px;
+}
+
+/* Tableau à barres : la valeur écrite d'abord, la barre en appui */
+.bar-table {
+  width: 100%;
+  border-collapse: collapse;
   font-size: var(--fs-sm);
 }
 
-.model-legend li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.dumbbell {
-  display: grid;
-}
-
-.db-row {
-  display: grid;
-  grid-template-columns: minmax(140px, 220px) minmax(0, 1fr) 140px;
-  align-items: center;
-  gap: 24px;
-  min-height: 52px;
+.bar-table thead th {
+  padding: 14px 16px 10px;
+  text-align: left;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
   border-bottom: 1px solid var(--line);
 }
 
-.db-row:last-child {
+.bt-note {
+  display: block;
+  margin-top: 2px;
+  font-weight: 400;
+}
+
+.bt-model {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+
+.bar-table tbody th,
+.bar-table td {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+
+.bar-table tbody tr:last-child th,
+.bar-table tbody tr:last-child td {
   border-bottom: 0;
 }
 
-.db-axis {
-  min-height: 28px;
-  border-bottom: 0;
-}
-
-.db-scale {
-  position: relative;
-  height: 16px;
-  margin: 0 7px;
-}
-
-.db-scale span {
-  position: absolute;
-  transform: translateX(-50%);
-  color: var(--muted);
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.db-label {
+.bar-table tbody th {
+  min-width: 170px;
+  text-align: left;
   font-weight: 500;
 }
 
-.db-label small {
+.bar-table tbody th small {
   display: block;
   color: var(--muted);
   font-size: var(--fs-xs);
   font-weight: 400;
 }
 
-/* Piste avec repères verticaux à 0, 25, 50, 75 et 100 % */
-.db-track {
-  position: relative;
-  align-self: stretch;
-  margin: 0 7px;
-  background-image: linear-gradient(to right, var(--line) 1px, transparent 1px);
-  background-size: 25% 100%;
-  background-repeat: repeat-x;
-  box-shadow: inset -1px 0 0 var(--line);
+.bt-cell {
+  display: grid;
+  gap: 8px;
+  min-width: 130px;
 }
 
-.db-span {
-  position: absolute;
-  top: 50%;
-  height: 4px;
-  margin-top: -2px;
-  border-radius: 4px;
-  background: var(--line-strong);
-  transform-origin: left center;
-  animation: span-in 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-  animation-delay: calc(var(--i, 0) * 40ms);
+.bt-value {
+  font-family: var(--font-display);
+  font-size: var(--fs-md);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
 }
 
-.db-dot {
-  position: absolute;
-  top: 50%;
-  width: 14px;
-  height: 14px;
-  margin: calc(-7px + var(--dy, 0px)) 0 0 -7px;
-  border-radius: 50%;
+.bt-value small {
+  margin-left: 8px;
+  font-family: var(--font-body);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.bt-bar {
+  display: block;
+  height: 6px;
+  border-radius: 6px;
+  background: var(--meter-track);
+  overflow: hidden;
+}
+
+.bt-bar i {
+  display: block;
+  height: 100%;
+  min-width: 0;
+  border-radius: 0 6px 6px 0;
   background: var(--model-c);
-  box-shadow: 0 0 0 2px var(--surface); /* anneau de séparation quand les points se chevauchent */
-  cursor: default;
-  animation: dot-in 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-  animation-delay: calc(var(--i, 0) * 40ms + 150ms);
+  transform-origin: left center;
+  animation: bar-in 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
-.db-dot.hollow {
-  background: var(--surface);
-  box-shadow: inset 0 0 0 3px var(--model-c), 0 0 0 2px var(--surface);
-}
-
-.db-dot:hover,
-.db-dot:focus-visible {
-  transform: scale(1.3);
-}
-
-.db-empty {
-  position: absolute;
-  top: 50%;
-  left: 0;
-  transform: translateY(-50%);
+.bt-none {
   color: var(--muted);
   font-size: var(--fs-xs);
 }
 
-.db-values {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 4px 14px;
-  font-size: var(--fs-sm);
-  font-variant-numeric: tabular-nums;
+.gap-chip {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  white-space: nowrap;
 }
 
-.db-values span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.gap-chip.strong {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
-.db-values .model-dot {
-  width: 8px;
-  height: 8px;
+.gap-ok {
+  color: var(--muted);
+  font-size: var(--fs-xs);
 }
 
-@keyframes span-in {
+@keyframes bar-in {
   from {
     transform: scaleX(0);
-  }
-}
-
-@keyframes dot-in {
-  from {
-    opacity: 0;
-    transform: scale(0.4);
   }
 }
 
@@ -1828,8 +1849,7 @@ code {
 @media (prefers-reduced-motion: reduce) {
   .donut-seg,
   .gauge-arc,
-  .db-span,
-  .db-dot {
+  .bt-bar i {
     animation: none;
   }
 }
@@ -1845,26 +1865,6 @@ code {
     padding: 20px 0 0;
     border-left: 0;
     border-top: 1px solid var(--line);
-  }
-
-  .db-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 4px 16px;
-    padding: 10px 0;
-  }
-
-  .db-row .db-track {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    min-height: 28px;
-  }
-
-  .db-axis .db-scale {
-    grid-column: 1 / -1;
-  }
-
-  .db-axis > span {
-    display: none;
   }
 }
 
@@ -1926,19 +1926,5 @@ code {
   min-height: var(--target);
   cursor: pointer;
   color: var(--muted);
-}
-
-.tooltip {
-  position: fixed;
-  z-index: 30;
-  transform: translate(-50%, calc(-100% - 10px));
-  pointer-events: none;
-  padding: 6px 10px;
-  border-radius: var(--radius-sm);
-  background: var(--text);
-  color: var(--bg);
-  font-size: var(--fs-xs);
-  white-space: nowrap;
-  box-shadow: var(--shadow-panel);
 }
 

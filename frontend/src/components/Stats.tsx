@@ -1,11 +1,13 @@
+import { m } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { api, type Stats as StatsData, type StatsGroup } from '../api'
 import { useApp } from '../appContext'
 import { formatDuration } from '../format'
 import { humanizeError, MODE_LABEL, modeLabel, severityLabel } from '../labels'
 import { SEVERITY_ORDER } from '../severity'
-import { useTooltip } from '../useTooltip'
-import { DataTable, Donut, Dumbbell, Gauge, SeverityLegend, type DumbbellRow } from './charts'
+import { fadeUp, SLIDE } from '../motion'
+import { CountUp } from './CountUp'
+import { BarTable, DataTable, Donut, Gauge, SeverityLegend, type BarRow } from './charts'
 
 type ModeFilter = '' | 'rapide' | 'complet'
 type Pair = StatsData['agreement'][number]
@@ -20,7 +22,10 @@ const MODES: { value: ModeFilter; label: string }[] = [
 const groupKey = (g: { provider: string; mode: string }) => `${g.provider}/${g.mode}`
 const share = (n: number, total: number) => (total ? n / total : 0)
 const percent = (x: number) => `${Math.round(x * 100)} %`
-const mean = (points: { value: number }[]) => (points.length ? points.reduce((a, p) => a + p.value, 0) / points.length : -1)
+const mean = (points: ({ value: number } | undefined)[]) => {
+  const known = points.filter((p) => p != null)
+  return known.length ? known.reduce((a, p) => a + p.value, 0) / known.length : -1
+}
 
 /** Indicateurs d'un modèle (pour une profondeur) : ce qui permet de le comparer aux autres. */
 interface ModelFacts {
@@ -72,7 +77,6 @@ export function Stats({ active }: { active: boolean }) {
   const [mode, setMode] = useState<ModeFilter>('')
   const [loaded, setLoaded] = useState<{ key: string; data: StatsData | null; error: string | null } | null>(null)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
-  const { bind, node: tooltip } = useTooltip()
 
   const key = mode
   const loading = active && loaded?.key !== key
@@ -81,7 +85,7 @@ export function Stats({ active }: { active: boolean }) {
   useEffect(() => {
     if (!active) return
     let current = true
-    api.stats(key as ModeFilter).then(
+    api.stats(key).then(
       (data) => current && setLoaded({ key, data, error: null }),
       (e: Error) => current && setLoaded({ key, data: null, error: humanizeError(e.message) }),
     )
@@ -112,30 +116,18 @@ export function Stats({ active }: { active: boolean }) {
       return next
     })
 
-  // Catégories : les plus souvent classées HIGH en haut, celles qu'aucun modèle n'a triées en bas
-  const categoryRows: DumbbellRow[] = data
+  // Catégories : une ligne par catégorie, une colonne par modèle (part classée HIGH)
+  const categoryRows: BarRow[] = data
     ? data.by_category
         .map((c) => ({
           label: c.category,
           note: `${c.tickets} tickets`,
-          points: data.groups
-            .map((g) => {
-              const cg = c.groups.find((x) => groupKey(x) === groupKey(g))
-              return cg
-                ? {
-                    key: groupKey(g),
-                    name: name(g),
-                    slot: slot(g.provider),
-                    hollow: mixed && g.mode === 'complet',
-                    value: share(cg.severities.HIGH ?? 0, cg.analysed),
-                    n: cg.analysed,
-                  }
-                : null
-            })
-            .filter((p) => p != null),
+          cells: Object.fromEntries(
+            c.groups.map((cg) => [groupKey(cg), { value: share(cg.severities.HIGH ?? 0, cg.analysed), n: cg.analysed }]),
+          ),
         }))
-        // Les catégories jugées les plus graves en haut (moyenne des modèles), puis les autres
-        .sort((a, b) => mean(b.points) - mean(a.points) || a.label.localeCompare(b.label))
+        // Les catégories jugées les plus graves en haut (moyenne des modèles), celles non triées en bas
+        .sort((a, b) => mean(Object.values(b.cells)) - mean(Object.values(a.cells)) || a.label.localeCompare(b.label))
     : []
 
   return (
@@ -146,9 +138,10 @@ export function Stats({ active }: { active: boolean }) {
           <p>Quel modèle croire, quels incidents sont graves, où les modèles divergent.</p>
         </div>
         <div className="segmented" role="group" aria-label="Profondeur d'analyse">
-          {MODES.map((m) => (
-            <button key={m.value} type="button" aria-pressed={mode === m.value} onClick={() => setMode(m.value)}>
-              {m.label}
+          {MODES.map((opt) => (
+            <button key={opt.value} type="button" aria-pressed={mode === opt.value} onClick={() => setMode(opt.value)}>
+              {mode === opt.value && <m.span layoutId="seg-pill" className="seg-pill" transition={SLIDE} />}
+              <span>{opt.label}</span>
             </button>
           ))}
         </div>
@@ -164,12 +157,14 @@ export function Stats({ active }: { active: boolean }) {
         // Pendant un rechargement, l'affichage précédent reste visible, atténué (pas de saut)
         <div className={`dash-body${loading ? ' stale' : ''}`} key={key}>
           <section className="dash-hero" aria-label="Synthèse">
-            <p className="dash-insight">{headline(facts, name)}</p>
+            <m.p className="dash-insight" {...fadeUp(0.05)}>
+              {headline(facts, name)}
+            </m.p>
             <dl className="dash-kpis">
               <div>
                 <dt>Tickets triés</dt>
                 <dd>
-                  {data.overview.tickets_analysed}
+                  <CountUp value={data.overview.tickets_analysed} />
                   <small> / {total}</small>
                 </dd>
                 <div className="kpi-meter" aria-hidden="true">
@@ -182,7 +177,7 @@ export function Stats({ active }: { active: boolean }) {
               </div>
               <div>
                 <dt>Accord entre modèles</dt>
-                <dd>{bestPair ? percent(share(bestPair.same, bestPair.common)) : '—'}</dd>
+                <dd>{bestPair ? <CountUp value={share(bestPair.same, bestPair.common)} format={percent} /> : '—'}</dd>
               </div>
             </dl>
           </section>
@@ -197,7 +192,11 @@ export function Stats({ active }: { active: boolean }) {
             </div>
             <div className="model-cards">
               {facts.map((f, i) => (
-                <article key={groupKey(f.g)} className={`model-card model-${slot(f.g.provider)}`}>
+                <m.article
+                  key={groupKey(f.g)}
+                  className={`model-card model-${slot(f.g.provider)}`}
+                  {...fadeUp(0.1 + i * 0.07)}
+                >
                   <header>
                     <span className={`model-dot model-${slot(f.g.provider)}`} aria-hidden="true" />
                     <div>
@@ -237,7 +236,7 @@ export function Stats({ active }: { active: boolean }) {
                       </div>
                     </dl>
                   </div>
-                </article>
+                </m.article>
               ))}
             </div>
             <SeverityLegend present={new Set(data.groups.flatMap((g) => Object.keys(g.severities)))} />
@@ -258,19 +257,20 @@ export function Stats({ active }: { active: boolean }) {
             <div className="dash-section-head">
               <h2 id="q-categories">Quels incidents sont graves ?</h2>
               <p>
-                Part des tickets classés HIGH, par catégorie. Plus le trait est long, plus les modèles divergent.
+                Part des tickets classés HIGH, par catégorie et par modèle. La dernière colonne signale les catégories où
+                les modèles ne sont pas d'accord.
               </p>
             </div>
-            <div className="panel">
-              <ul className="model-legend" aria-label="Modèles">
-                {data.groups.map((g) => (
-                  <li key={groupKey(g)}>
-                    <i className={`model-dot model-${slot(g.provider)}${mixed && g.mode === 'complet' ? ' hollow' : ''}`} />
-                    {name(g)}
-                  </li>
-                ))}
-              </ul>
-              <Dumbbell rows={categoryRows} bind={bind} unit="classés HIGH" />
+            <div className="panel panel-flush">
+              <BarTable
+                columns={data.groups.map((g) => ({
+                  key: groupKey(g),
+                  label: g.provider,
+                  note: mixed ? modeLabel(g.mode) : undefined,
+                  slot: slot(g.provider),
+                }))}
+                rows={categoryRows}
+              />
             </div>
             <DataTable
               head={['Catégorie et modèle', ...SEVERITY_ORDER.map(severityLabel), 'Total']}
@@ -310,7 +310,6 @@ export function Stats({ active }: { active: boolean }) {
           </section>
         </div>
       )}
-      {tooltip}
     </div>
   )
 }

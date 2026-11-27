@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { AnimatePresence, m } from 'motion/react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, type Providers, type ProviderStatus, type Ticket } from './api'
 import { AppContext, type AppData } from './appContext'
 import { Chat } from './components/Chat'
@@ -9,6 +10,7 @@ import { TicketDrawer } from './components/TicketDrawer'
 import { Triage } from './components/Triage'
 import { loadPref, savePref } from './format'
 import { humanizeError, KIND_LABEL } from './labels'
+import { EASE, SLIDE } from './motion'
 
 const SCREENS: { id: Screen; label: string; short: string; icon: IconName }[] = [
   { id: 'tri', label: 'Tri', short: 'Tri', icon: 'triage' },
@@ -21,6 +23,20 @@ type Screen = 'tri' | 'assistant' | 'historique' | 'tableau'
 type Theme = 'sombre' | 'clair'
 
 const STATUS_REFRESH_MS = 30_000
+
+/** Contenu d'un écran : il apparaît en fondu montant quand on l'ouvre (les écrans restent montés). */
+function ScreenPane({ active, fill = false, children }: { active: boolean; fill?: boolean; children: ReactNode }) {
+  return (
+    <m.div
+      className={`screen-pane${fill ? ' fill' : ''}`}
+      initial={false}
+      animate={active ? { opacity: 1, y: 0 } : { opacity: 0, y: 10 }}
+      transition={{ duration: 0.3, ease: EASE }}
+    >
+      {children}
+    </m.div>
+  )
+}
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>(() => {
@@ -90,8 +106,10 @@ export default function App() {
                 aria-current={s.id === screen ? 'page' : undefined}
                 onClick={() => go(s.id)}
               >
+                {/* Le fond et le voyant ambre glissent d'un écran à l'autre */}
+                {s.id === screen && <m.span layoutId="nav-indicator" className="nav-indicator" transition={SLIDE} />}
                 <Icon name={s.icon} />
-                {s.label}
+                <span>{s.label}</span>
               </button>
             ))}
           </nav>
@@ -133,21 +151,30 @@ export default function App() {
 
           {/* Les écrans restent montés : la conversation et le suivi d'un tri ne se perdent pas */}
           <main className="screen" hidden={screen !== 'tri'}>
-            <Triage active={screen === 'tri'} />
+            <ScreenPane active={screen === 'tri'}>
+              <Triage active={screen === 'tri'} />
+            </ScreenPane>
           </main>
           <main className="screen" hidden={screen !== 'assistant'} style={{ overflow: 'hidden' }}>
-            <Chat />
+            <ScreenPane active={screen === 'assistant'} fill>
+              <Chat />
+            </ScreenPane>
           </main>
           <main className="screen" hidden={screen !== 'historique'}>
-            <History active={screen === 'historique'} />
+            <ScreenPane active={screen === 'historique'}>
+              <History active={screen === 'historique'} />
+            </ScreenPane>
           </main>
           <main className="screen" hidden={screen !== 'tableau'}>
-            <Stats active={screen === 'tableau'} />
+            <ScreenPane active={screen === 'tableau'}>
+              <Stats active={screen === 'tableau'} />
+            </ScreenPane>
           </main>
 
           <nav className="tabbar" aria-label="Écrans">
             {SCREENS.map((s) => (
               <button key={s.id} type="button" aria-current={s.id === screen ? 'page' : undefined} onClick={() => go(s.id)}>
+                {s.id === screen && <m.span layoutId="tab-indicator" className="tab-indicator" transition={SLIDE} />}
                 <Icon name={s.icon} />
                 {s.short}
               </button>
@@ -156,7 +183,8 @@ export default function App() {
         </div>
       </div>
 
-      {openId && <TicketDrawer id={openId} onClose={closeTicket} />}
+      {/* Clé fixe : passer d'un ticket à l'autre ne rejoue pas l'ouverture */}
+      <AnimatePresence>{openId && <TicketDrawer key="drawer" id={openId} onClose={closeTicket} />}</AnimatePresence>
     </AppContext.Provider>
   )
 }

@@ -1,8 +1,10 @@
+import { m } from 'motion/react'
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { api, type ChatMessage } from '../api'
 import { useApp } from '../appContext'
 import { loadPref, savePref } from '../format'
 import { humanizeError, KIND_LABEL, severityIn } from '../labels'
+import { fadeUp } from '../motion'
 import { FormattedText } from './FormattedText'
 import { Icon } from './Icon'
 
@@ -133,11 +135,17 @@ export function Chat() {
                 trois actions au plus. Il se souvient des trois derniers échanges.
               </p>
               <div className="examples">
-                {EXAMPLES.map((ex) => (
-                  <button key={ex.title} type="button" className="example" onClick={() => void send(ex.text)}>
+                {EXAMPLES.map((ex, i) => (
+                  <m.button
+                    key={ex.title}
+                    type="button"
+                    className="example"
+                    onClick={() => void send(ex.text)}
+                    {...fadeUp(0.08 + i * 0.06)}
+                  >
                     <strong>{ex.title}</strong>
                     <span>{ex.text}</span>
-                  </button>
+                  </m.button>
                 ))}
               </div>
             </div>
@@ -145,12 +153,13 @@ export function Chat() {
 
           {bubbles.map((b) =>
             b.role === 'user' ? (
-              <div key={b.id} className="msg-user">
+              <m.div key={b.id} className="msg-user" {...fadeUp()}>
                 {b.text}
-              </div>
+              </m.div>
             ) : (
-              <div
+              <m.div
                 key={b.id}
+                {...fadeUp(0.05)}
                 className={`msg-bot${b.error ? ' error' : ''}${!b.pending && !b.error && severityIn(b.text) ? ` has-sev-${severityIn(b.text)}` : ''}`}
               >
                 {b.pending ? (
@@ -169,7 +178,7 @@ export function Chat() {
                     <span className="num">{b.duration} s</span>
                   </div>
                 )}
-              </div>
+              </m.div>
             ),
           )}
           <div ref={endRef} />
