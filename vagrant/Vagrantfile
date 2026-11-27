@@ -68,8 +68,8 @@ Vagrant.configure("2") do |config|
     df -h /
   SHELL
 
-  # DNS fixe : le DNS du NAT VMware relaie vers celui de Windows (Quad9, 9.9.9.9), qui refuse
-  # de résoudre registry-1.docker.io (« Query refused ») : docker pull échouait. dhcpcd garde
+  # DNS fixe : le DNS du NAT VMware relaie vers celui de l'hôte, qui peut refuser de résoudre
+  # registry-1.docker.io (« Query refused », certains DNS filtrants) : docker pull échouait. dhcpcd garde
   # l'adresse IP en DHCP (réservation .50) mais ne réécrit plus /etc/resolv.conf.
   config.vm.provision "shell", name: "dns", inline: <<-SHELL
     set -eu
