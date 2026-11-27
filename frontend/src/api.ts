@@ -92,7 +92,25 @@ export interface Stats {
   }[]
 }
 
-export const SEVERITIES =['HIGH', 'MEDIUM', 'LOW', 'INCERTITUDE', 'NON RECONNUE', 'ERREUR'] as const
+export interface ProviderStatus {
+  model: string
+  kind: 'cloud' | 'local'
+  available: boolean
+  detail: string | null
+}
+
+/** Ticket de data/tickets.json : champs communs + champs propres à sa catégorie. */
+export interface Ticket {
+  id: string
+  timestamp: string
+  source: string
+  category: string
+  host: string
+  event: string
+  [field: string]: unknown
+}
+
+export const SEVERITIES = ['HIGH', 'MEDIUM', 'LOW', 'INCERTITUDE', 'NON RECONNUE', 'ERREUR'] as const
 
 // FastAPI renvoie `detail` en texte (erreurs métier) ou en liste (erreurs de validation 422)
 function errorMessage(data: unknown, fallback: string): string {
@@ -118,6 +136,10 @@ const postJson = (body: unknown): RequestInit => ({
 export const api = {
   providers: () => request<Providers>('/api/providers'),
 
+  providersStatus: () => request<Record<string, ProviderStatus>>('/api/providers/status'),
+
+  tickets: () => request<Ticket[]>('/api/tickets'),
+
   chat: (provider: string, prompt: string, history: ChatMessage[]) =>
     request<AskResponse>('/api/chat', postJson({ provider, prompt, history })),
 
@@ -133,7 +155,7 @@ export const api = {
 
   stats: (mode: Mode | '') => request<Stats>(`/api/triage/stats${mode ? `?mode=${mode}` : ''}`),
 
-  analyses: (filters: { ticket_id?: string; provider?: string; mode?: string; limit?: number }) => {
+  analyses: (filters: { ticket_id?: string; provider?: string; mode?: string; severity?: string; limit?: number }) => {
     const params = new URLSearchParams()
     for (const [key, value] of Object.entries(filters)) if (value) params.set(key, String(value))
     return request<Analysis[]>(`/api/triage/analyses?${params}`)

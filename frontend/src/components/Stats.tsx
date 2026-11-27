@@ -1,42 +1,56 @@
 import { useEffect, useState } from 'react'
 import { api, type Stats as StatsData, type StatsGroup } from '../api'
 import { formatDuration } from '../format'
+import { humanizeError, MODE_LABEL, modeLabel, severityLabel } from '../labels'
 import { pct, SEVERITY_ORDER } from '../severity'
 import { useTooltip } from '../useTooltip'
 import { DataTable, HBars, Meter, SeverityBar, SeverityLegend } from './charts'
 
 type ModeFilter = '' | 'rapide' | 'complet'
 
-const groupName = (g: { provider: string; mode: string }) => `${g.provider} · ${g.mode}`
+/** Nom d'un groupe en texte (infobulles, vue tableau) : « gemini, sévérité seule ». */
+const groupText = (g: { provider: string; mode: string }) => `${g.provider}, ${modeLabel(g.mode).toLowerCase()}`
+const groupKey = (g: { provider: string; mode: string }) => `${g.provider}/${g.mode}`
+
+/** Libellé d'une ligne de graphique : le modèle, et la profondeur en dessous. */
+function GroupLabel({ g, note }: { g: { provider: string; mode: string }; note?: string }) {
+  return (
+    <span className="row-label">
+      {g.provider}
+      <small>{note ?? modeLabel(g.mode)}</small>
+    </span>
+  )
+}
 
 /** Sévérités présentes dans un ensemble de groupes (la légende ne liste que celles-là). */
 const presentIn = (groups: StatsGroup[]) =>
   new Set(groups.flatMap((g) => Object.keys(g.severities).filter((s) => g.severities[s] > 0)))
 
+const SEVERITY_HEAD = SEVERITY_ORDER.map(severityLabel)
+
 /** Lignes de la vue tableau : modèle, puis nombre par sévérité, puis total. */
-const severityRows = (groups: StatsGroup[], name: (g: StatsGroup) => string = groupName) =>
+const severityRows = (groups: StatsGroup[], name: (g: StatsGroup) => string = groupText) =>
   groups.map((g) => [name(g), ...SEVERITY_ORDER.map((s) => g.severities[s] ?? 0), g.analysed])
 
-/** Classe de la case du tableau croisé : 6 paliers d'une même teinte, du plus clair au plus foncé. */
+/** Classe de la case du tableau croisé : 5 paliers d'une même teinte. */
 const heatClass = (n: number, max: number) => (n ? `heat-${Math.min(5, Math.ceil((n / max) * 5))}` : 'heat-0')
 
-/** Statistiques sur la base des analyses (dernière analyse de chaque ticket par modèle et mode). */
+/** Statistiques sur la base des analyses (dernière analyse de chaque ticket par modèle et profondeur). */
 export function Stats({ active }: { active: boolean }) {
   const [mode, setMode] = useState<ModeFilter>('')
-  const [reload, setReload] = useState(0)
   const [loaded, setLoaded] = useState<{ key: string; data: StatsData | null; error: string | null } | null>(null)
   const { bind, node: tooltip } = useTooltip()
 
-  const key = `${mode}|${reload}`
+  const key = mode
   const loading = active && loaded?.key !== key
 
+  // Rechargé à chaque affichage de l'écran et à chaque changement de filtre
   useEffect(() => {
     if (!active) return
     let current = true
-    const [m] = key.split('|') as [ModeFilter]
-    api.stats(m).then(
+    api.stats(key as ModeFilter).then(
       (data) => current && setLoaded({ key, data, error: null }),
-      (e: Error) => current && setLoaded({ key, data: null, error: e.message }),
+      (e: Error) => current && setLoaded({ key, data: null, error: humanizeError(e.message) }),
     )
     return () => {
       current = false
@@ -47,28 +61,30 @@ export function Stats({ active }: { active: boolean }) {
   const total = data?.tickets_total ?? 0
 
   return (
-    <section className="page stats-page">
-      <h2>Statistiques</h2>
-      <p className="lead">
-        Calculées sur la base de cet environnement, à partir de la dernière analyse de chaque ticket pour chaque modèle
-        et chaque mode. Survole une barre pour le détail ; « Voir les données » donne les chiffres exacts.
-      </p>
+    <div className="page">
+      <header className="page-head">
+        <h1>Tableau de bord</h1>
+        <p>
+          Ce que disent les tris enregistrés : avancement, sévérités, fausses alertes et accord entre modèles. Chaque
+          ticket compte une fois par modèle et par profondeur, selon sa dernière analyse.
+        </p>
+      </header>
 
       <div className="filters">
-        <select value={mode} onChange={(e) => setMode(e.target.value as ModeFilter)} aria-label="Mode d'analyse">
-          <option value="">Modes rapide et complet</option>
-          <option value="rapide">Mode rapide</option>
-          <option value="complet">Mode complet</option>
-        </select>
-        <button type="button" className="ghost" onClick={() => setReload((n) => n + 1)} disabled={loading}>
-          {loading ? 'Chargement…' : 'Actualiser'}
-        </button>
+        <label className="field">
+          Profondeur
+          <select className="select" value={mode} onChange={(e) => setMode(e.target.value as ModeFilter)}>
+            <option value="">Toutes</option>
+            <option value="rapide">{MODE_LABEL.rapide}</option>
+            <option value="complet">{MODE_LABEL.complet}</option>
+          </select>
+        </label>
       </div>
 
-      {loaded?.error && <p className="banner-error">{loaded.error}</p>}
+      {loaded?.error && <p className="notice notice-error">{loaded.error}</p>}
 
       {data && data.groups.length === 0 && (
-        <p className="empty">Aucune analyse en base pour ce filtre : lance une analyse depuis l'écran « Analyse des tickets ».</p>
+        <p className="empty">Aucun tri enregistré pour ce filtre. Lancez un tri depuis l'écran Tri.</p>
       )}
 
       {data && data.groups.length > 0 && (
@@ -76,9 +92,9 @@ export function Stats({ active }: { active: boolean }) {
         <div className={loading ? 'stale' : ''}>
           <div className="tiles">
             <div className="tile">
-              <span className="tile-label">Tickets analysés</span>
+              <span className="tile-label">Tickets triés</span>
               <span className="tile-value">
-                {data.overview.tickets_analysed} <small>/ {total}</small>
+                {data.overview.tickets_analysed} <small>sur {total}</small>
               </span>
               <span className="tile-note">par au moins un modèle</span>
             </div>
@@ -101,78 +117,62 @@ export function Stats({ active }: { active: boolean }) {
             </div>
           </div>
 
-          <article className="card">
-            <h3>Avancement par modèle</h3>
-            <div className="rows">
-              {data.groups.map((g) => (
-                <div key={groupName(g)} className="row-chart">
-                  <span className="row-label">
-                    {groupName(g)} <small>{g.model}</small>
-                  </span>
-                  <Meter value={g.analysed} max={total} label={`${groupName(g)} : ${g.analysed} / ${total} tickets`} bind={bind} />
-                  <span className="row-value">
-                    {g.analysed} / {total}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </article>
-
-          <article className="card">
-            <h3>Répartition des sévérités par modèle</h3>
+          <section className="block">
+            <h2>Sévérités par modèle</h2>
+            <p className="block-lead">Un modèle qui classe presque tout en HIGH noie les vraies urgences.</p>
             <SeverityLegend present={presentIn(data.groups)} />
             <div className="rows">
               {data.groups.map((g) => (
-                <div key={groupName(g)} className="row-chart">
-                  <span className="row-label">
-                    {groupName(g)} <small>{g.analysed} tickets</small>
-                  </span>
-                  <SeverityBar severities={g.severities} label={groupName(g)} bind={bind} tall />
+                <div key={groupKey(g)} className="row-chart">
+                  <GroupLabel g={g} note={`${modeLabel(g.mode)}, ${g.analysed} tickets`} />
+                  <SeverityBar severities={g.severities} label={groupText(g)} bind={bind} tall />
                 </div>
               ))}
             </div>
-            <DataTable head={['Modèle', ...SEVERITY_ORDER, 'Total']} rows={severityRows(data.groups)} />
-          </article>
+            <DataTable head={['Modèle', ...SEVERITY_HEAD, 'Total']} rows={severityRows(data.groups)} />
+          </section>
 
-          <article className="card">
-            <h3>Faux positifs connus</h3>
-            <p className="card-lead">
-              {data.whitelisted.tickets} tickets sont marqués « autorisé par la DSI ». Un modèle qui les classe HIGH génère
-              de fausses alertes.
+          <section className="block">
+            <h2>Fausses alertes</h2>
+            <p className="block-lead">
+              {data.whitelisted.tickets} tickets sont autorisés par la DSI : ce sont des faux positifs connus. Un modèle
+              fiable ne les classe pas HIGH.
             </p>
             {data.whitelisted.groups.length === 0 ? (
-              <p className="muted">Aucun de ces tickets n'a encore été analysé.</p>
+              <p className="muted">Aucun de ces tickets n'a encore été trié.</p>
             ) : (
               <>
                 <SeverityLegend present={presentIn(data.whitelisted.groups)} />
                 <div className="rows">
                   {data.whitelisted.groups.map((g) => (
-                    <div key={groupName(g)} className="row-chart">
-                      <span className="row-label">
-                        {groupName(g)}{' '}
-                        <small>
-                          {pct(g.severities.HIGH ?? 0, g.analysed)} % en HIGH sur {g.analysed}
-                        </small>
-                      </span>
-                      <SeverityBar severities={g.severities} label={`Faux positifs, ${groupName(g)}`} bind={bind} tall />
+                    <div key={groupKey(g)} className="row-chart">
+                      <GroupLabel
+                        g={g}
+                        note={`${pct(g.severities.HIGH ?? 0, g.analysed)} % en HIGH sur ${g.analysed}`}
+                      />
+                      <SeverityBar severities={g.severities} label={`Faux positifs, ${groupText(g)}`} bind={bind} tall />
                     </div>
                   ))}
                 </div>
-                <DataTable head={['Modèle', ...SEVERITY_ORDER, 'Total']} rows={severityRows(data.whitelisted.groups)} />
+                <DataTable head={['Modèle', ...SEVERITY_HEAD, 'Total']} rows={severityRows(data.whitelisted.groups)} />
               </>
             )}
-          </article>
+          </section>
 
-          <article className="card">
-            <h3>Sévérité par catégorie de ticket</h3>
+          <section className="block">
+            <h2>Sévérité par catégorie de ticket</h2>
+            <p className="block-lead">Vérifiez que le classement a du sens : un C2 beaconing devrait être grave.</p>
             <SeverityLegend present={presentIn(data.by_category.flatMap((c) => c.groups))} />
             <div className="table-wrap">
               <table className="cat-table">
                 <thead>
                   <tr>
-                    <th>Catégorie</th>
+                    <th scope="col">Catégorie</th>
                     {data.groups.map((g) => (
-                      <th key={groupName(g)}>{groupName(g)}</th>
+                      <th key={groupKey(g)} scope="col">
+                        {g.provider}
+                        <small>{modeLabel(g.mode)}</small>
+                      </th>
                     ))}
                   </tr>
                 </thead>
@@ -183,18 +183,18 @@ export function Stats({ active }: { active: boolean }) {
                         {c.category} <small>{c.tickets} tickets</small>
                       </td>
                       {data.groups.map((g) => {
-                        const cg = c.groups.find((x) => groupName(x) === groupName(g))
+                        const cg = c.groups.find((x) => groupKey(x) === groupKey(g))
                         return (
-                          <td key={groupName(g)} className="cat-cell">
+                          <td key={groupKey(g)} className="cat-cell">
                             {cg ? (
                               <>
-                                <SeverityBar severities={cg.severities} label={`${c.category}, ${groupName(g)}`} bind={bind} />
+                                <SeverityBar severities={cg.severities} label={`${c.category}, ${groupText(g)}`} bind={bind} />
                                 <small>
-                                  {cg.analysed} analysé{cg.analysed > 1 ? 's' : ''}
+                                  {cg.analysed} trié{cg.analysed > 1 ? 's' : ''}
                                 </small>
                               </>
                             ) : (
-                              <small className="muted">—</small>
+                              <small className="muted">Pas encore trié</small>
                             )}
                           </td>
                         )
@@ -205,16 +205,16 @@ export function Stats({ active }: { active: boolean }) {
               </table>
             </div>
             <DataTable
-              head={['Catégorie · modèle', ...SEVERITY_ORDER, 'Total']}
-              rows={data.by_category.flatMap((c) => severityRows(c.groups, (g) => `${c.category} · ${groupName(g)}`))}
+              head={['Catégorie et modèle', ...SEVERITY_HEAD, 'Total']}
+              rows={data.by_category.flatMap((c) => severityRows(c.groups, (g) => `${c.category}, ${groupText(g)}`))}
             />
-          </article>
+          </section>
 
-          <article className="card">
-            <h3>Accord entre modèles</h3>
-            <p className="card-lead">Sur les tickets analysés par deux modèles dans le même mode : donnent-ils la même sévérité ?</p>
+          <section className="block">
+            <h2>Accord entre modèles</h2>
+            <p className="block-lead">Sur les tickets triés par deux modèles avec la même profondeur : donnent-ils la même sévérité ?</p>
             {data.agreement.length === 0 ? (
-              <p className="muted">Aucun ticket n'a encore été analysé par deux modèles dans le même mode.</p>
+              <p className="muted">Aucun ticket n'a encore été trié par deux modèles avec la même profondeur.</p>
             ) : (
               <div className="agreements">
                 {data.agreement.map((p) => {
@@ -223,35 +223,41 @@ export function Stats({ active }: { active: boolean }) {
                   const max = Math.max(...rowsSev.flatMap((r) => colsSev.map((c) => p.matrix[r]?.[c] ?? 0)))
                   return (
                     <div key={`${p.a}-${p.b}-${p.mode}`} className="agreement">
-                      <h4>
-                        {p.a} et {p.b} <small>mode {p.mode}</small>
-                      </h4>
+                      <h3>
+                        {p.a} et {p.b}
+                        <small>{modeLabel(p.mode)}</small>
+                      </h3>
                       <p className="agree-figure">
-                        {pct(p.same, p.common)} % <small>d'accord · {p.same} / {p.common} tickets communs</small>
+                        {pct(p.same, p.common)} % <small>d'accord sur {p.common} tickets communs</small>
                       </p>
                       <div className="table-wrap">
-                        <table className="matrix" aria-label={`Tableau croisé ${p.a} (lignes) et ${p.b} (colonnes)`}>
+                        <table className="matrix">
+                          <caption className="sr-only">
+                            Sévérités données par {p.a} (lignes) et par {p.b} (colonnes)
+                          </caption>
                           <thead>
                             <tr>
-                              <th>
-                                {p.a} ↓ · {p.b} →
+                              <th scope="col">
+                                {p.a} en ligne, {p.b} en colonne
                               </th>
                               {colsSev.map((c) => (
-                                <th key={c}>{c}</th>
+                                <th key={c} scope="col">
+                                  {severityLabel(c)}
+                                </th>
                               ))}
                             </tr>
                           </thead>
                           <tbody>
                             {rowsSev.map((r) => (
                               <tr key={r}>
-                                <th>{r}</th>
+                                <th scope="row">{severityLabel(r)}</th>
                                 {colsSev.map((c) => {
                                   const n = p.matrix[r]?.[c] ?? 0
                                   return (
                                     <td
                                       key={c}
                                       className={`${heatClass(n, max)}${r === c ? ' diag' : ''}`}
-                                      {...bind(`${p.a} ${r}, ${p.b} ${c} : ${n} ticket(s)`)}
+                                      {...bind(`${p.a} ${severityLabel(r)}, ${p.b} ${severityLabel(c)} : ${n} ticket(s)`)}
                                     >
                                       {n}
                                     </td>
@@ -267,20 +273,31 @@ export function Stats({ active }: { active: boolean }) {
                 })}
               </div>
             )}
-          </article>
+          </section>
 
-          <article className="card">
-            <h3>Vitesse</h3>
-            <p className="card-lead">Durée moyenne d'une analyse, par modèle et par mode.</p>
-            <HBars
-              rows={data.groups.map((g) => ({ label: groupName(g), value: g.avg_duration_s ?? 0 }))}
-              unit="s"
-              bind={bind}
-            />
-          </article>
+          <section className="block">
+            <h2>Vitesse</h2>
+            <p className="block-lead">Durée moyenne d'une analyse, par modèle et par profondeur.</p>
+            <HBars rows={data.groups.map((g) => ({ label: groupText(g), value: g.avg_duration_s ?? 0 }))} unit="s" bind={bind} />
+          </section>
+
+          <section className="block">
+            <h2>Avancement par modèle</h2>
+            <div className="rows">
+              {data.groups.map((g) => (
+                <div key={groupKey(g)} className="row-chart">
+                  <GroupLabel g={g} />
+                  <Meter value={g.analysed} max={total} label={`${groupText(g)} : ${g.analysed} tickets triés sur ${total}`} bind={bind} />
+                  <span className="row-value">
+                    {g.analysed} sur {total}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
         </div>
       )}
       {tooltip}
-    </section>
+    </div>
   )
 }

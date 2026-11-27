@@ -49,6 +49,10 @@ def _tickets_by_id() -> dict[str, dict]:
     return {t["id"]: t for t in load_tickets()}
 
 
+def get_ticket(ticket_id: str) -> dict | None:
+    return _tickets_by_id().get(ticket_id)
+
+
 def load_tickets(limit: int | None = None) -> list[dict]:
     return json.loads(TICKETS_FILE.read_text(encoding="utf-8"))[:limit]
 

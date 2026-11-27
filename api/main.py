@@ -15,7 +15,7 @@ load_dotenv(ENV_FILE)
 
 # Importé après load_dotenv : les clients LLM et la base lisent les variables d'environnement
 import db  # noqa: E402
-from routers import batch, chat, triage  # noqa: E402
+from routers import batch, chat, tickets, triage  # noqa: E402
 
 db.init_db()
 
@@ -29,6 +29,7 @@ app = FastAPI(
 app.include_router(chat.router)
 app.include_router(batch.router)
 app.include_router(triage.router)
+app.include_router(tickets.router)
 
 
 @app.get("/api/health")

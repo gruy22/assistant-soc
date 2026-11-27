@@ -211,3 +211,29 @@ PROVIDERS: dict[str, tuple[Callable[[str, str | None, list[Message] | None, int 
     "phi4": (ollama, OLLAMA_MODEL),
     "qwen": (qwen, QWEN_MODEL),
 }
+
+# Où tourne chaque fournisseur : « cloud » (service externe) ou « local » (Ollama)
+PROVIDER_KINDS = {"gemini": "cloud", "phi4": "local", "qwen": "local"}
+
+
+def provider_status() -> dict[str, dict]:
+    """Disponibilité de chaque fournisseur, sans appel facturé ni génération : clé Gemini présente,
+    Ollama joignable et modèle téléchargé (GET /api/tags, 2 s max)."""
+    try:
+        tags = httpx.get(f"{OLLAMA_URL}/api/tags", timeout=2).raise_for_status().json()
+        local_models = {m["name"] for m in tags.get("models", [])}
+        ollama_error = None
+    except (httpx.HTTPError, ValueError) as exc:
+        local_models, ollama_error = set(), f"Ollama ne répond pas ({type(exc).__name__})"
+
+    status = {}
+    for name, (_, model) in PROVIDERS.items():
+        if PROVIDER_KINDS.get(name) == "local":
+            # Ollama nomme « phi4-mini:latest » un modèle demandé sous le nom « phi4-mini »
+            available = model in local_models or f"{model}:latest" in local_models
+            detail = ollama_error or (None if available else f"Modèle {model} non téléchargé dans Ollama")
+        else:
+            available = bool(os.getenv("GEMINI_API_KEY"))
+            detail = None if available else "Clé GEMINI_API_KEY absente"
+        status[name] = {"model": model, "kind": PROVIDER_KINDS.get(name, "cloud"), "available": available, "detail": detail}
+    return status

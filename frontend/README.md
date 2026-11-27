@@ -1,13 +1,17 @@
 # Frontend de l'assistant SOC
 
-Interface React (React 19, Vite 8, TypeScript), avec quatre écrans :
+Interface React (React 19, Vite 8, TypeScript), identité « poste de veille de nuit » : bleu nuit, un seul accent ambre, polices Schibsted Grotesk (titres) et IBM Plex Sans (texte), thème sombre par défaut avec un thème clair. Navigation latérale (barre d'onglets en bas sur téléphone) et quatre écrans :
 
-- **Chat :** dialogue avec un modèle (gemini, phi4, qwen), avec la mémoire des 3 derniers échanges.
-- **Analyse des tickets :** analyse en lot de `data/tickets.json`, avec suivi en direct. Les tickets déjà analysés peuvent être ignorés.
-- **Résultats :** les analyses enregistrées en base, filtrables, avec la réponse complète.
-- **Statistiques :** chiffres clés, avancement, sévérités par modèle et par catégorie, faux positifs connus, accord entre modèles et vitesse (`GET /api/triage/stats`). Graphiques en CSS sans bibliothèque, chacun avec sa vue tableau.
+- **Tri** (accueil) : le nombre de tickets graves à traiter, le lancement d'un tri en lot (modèle, profondeur « Sévérité seule » ou « Analyse détaillée », nombre de tickets, tickets déjà triés passés) avec suivi en direct, et la liste « À traiter en priorité ».
+- **Assistant** : dialogue avec un modèle (gemini, phi4, qwen), trois exemples d'alertes, mémoire des 3 derniers échanges.
+- **Historique** : toutes les analyses enregistrées, filtrables par ticket, modèle, profondeur et sévérité.
+- **Tableau de bord** : chiffres clés, sévérités par modèle et par catégorie, fausses alertes connues, accord entre modèles, vitesse et avancement (`GET /api/triage/stats`). Graphiques en CSS sans bibliothèque, chacun avec sa vue tableau.
 
-Le frontend est une application à part : il ne communique avec le backend que par son API, sous **`/api`** (`/api/providers`, `/api/chat`, `/api/batch/...`, `/api/triage/...`). Le client typé est dans `src/api.ts`.
+Un clic sur un ticket (Tri, Historique) ouvre un panneau latéral avec son contenu et toutes ses analyses (Échap pour fermer). La barre latérale affiche l'état des modèles (`GET /api/providers/status`, toutes les 30 s).
+
+Fichiers clés : `src/styles.css` (jetons de couleur, typographie, composants), `src/labels.ts` (libellés lisibles et messages d'erreur), `src/appContext.ts` (fournisseurs, tickets, ouverture du détail), `components/Icon.tsx` (icônes SVG en ligne).
+
+Le frontend est une application à part : il ne communique avec le backend que par son API, sous **`/api`** (`/api/providers`, `/api/chat`, `/api/batch/...`, `/api/triage/...`, `/api/tickets`). Le client typé est dans `src/api.ts`.
 
 ## Développement
 

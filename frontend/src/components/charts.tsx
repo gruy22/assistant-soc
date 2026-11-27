@@ -3,6 +3,7 @@
 // 2 px d'écart entre segments, texte jamais dans la couleur des données, infobulle au survol
 // et au focus clavier.
 import type { CSSProperties } from 'react'
+import { severityLabel } from '../labels'
 import { pct, SEVERITY_ORDER, sevClass } from '../severity'
 import type { Bind } from '../useTooltip'
 
@@ -15,7 +16,7 @@ export function SeverityLegend({ present }: { present?: Set<string> }) {
       {items.map((s) => (
         <li key={s}>
           <span className={`swatch ${sevClass(s)}`} />
-          {s}
+          {severityLabel(s)}
         </li>
       ))}
     </ul>
@@ -47,7 +48,7 @@ export function SeverityBar({
             key={s}
             className={`seg ${sevClass(s)}`}
             style={{ flexGrow: n } as CSSProperties}
-            {...bind(`${label} · ${s} : ${n} (${share} %)`)}
+            {...bind(`${label}, ${severityLabel(s)} : ${n} (${share} %)`)}
           >
             {/* Part affichée seulement si le bloc est assez large pour l'écrire sans la couper */}
             {tall && share >= 9 && <span>{share} %</span>}
@@ -98,11 +99,11 @@ export function DataTable({ head, rows }: { head: string[]; rows: (string | numb
     <details className="data-view">
       <summary>Voir les données</summary>
       <div className="table-wrap">
-        <table className="results">
+        <table className="table">
           <thead>
             <tr>
               {head.map((h, i) => (
-                <th key={h} className={i ? 'num' : ''}>
+                <th key={h} scope="col" className={i ? 'num end' : ''}>
                   {h}
                 </th>
               ))}
@@ -112,7 +113,7 @@ export function DataTable({ head, rows }: { head: string[]; rows: (string | numb
             {rows.map((r) => (
               <tr key={String(r[0])}>
                 {r.map((c, i) => (
-                  <td key={i} className={i ? 'num' : ''}>
+                  <td key={i} className={i ? 'num end' : ''}>
                     {c}
                   </td>
                 ))}

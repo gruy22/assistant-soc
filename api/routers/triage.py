@@ -50,7 +50,11 @@ def analysed(provider: str, mode: triage.Mode) -> list[str]:
 
 @router.get("/analyses")
 def analyses(
-    ticket_id: str | None = None, provider: str | None = None, mode: triage.Mode | None = None, limit: int = 100
+    ticket_id: str | None = None,
+    provider: str | None = None,
+    mode: triage.Mode | None = None,
+    severity: str | None = None,
+    limit: int = 100,
 ) -> list[dict]:
-    """Détail des analyses, les plus récentes d'abord."""
-    return db.list_analyses(ticket_id, provider, mode, min(max(limit, 1), 1000))
+    """Détail des analyses, les plus récentes d'abord (filtrables, dont par sévérité)."""
+    return db.list_analyses(ticket_id, provider, mode, min(max(limit, 1), 1000), severity)

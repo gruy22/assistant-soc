@@ -130,10 +130,14 @@ def analyses_overview(mode: str | None = None) -> dict:
 
 
 def list_analyses(
-    ticket_id: str | None = None, provider: str | None = None, mode: str | None = None, limit: int = 100
+    ticket_id: str | None = None,
+    provider: str | None = None,
+    mode: str | None = None,
+    limit: int = 100,
+    severity: str | None = None,
 ) -> list[dict]:
     """Analyses les plus récentes d'abord, filtrables."""
-    filters = {"ticket_id": ticket_id, "provider": provider, "mode": mode}
+    filters = {"ticket_id": ticket_id, "provider": provider, "mode": mode, "severity": severity}
     where = [f"{column} = ?" for column, value in filters.items() if value is not None]
     params = [value for value in filters.values() if value is not None]
     query = "SELECT * FROM analyses"

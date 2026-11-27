@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from llm.clients import PROVIDERS
+from llm.clients import PROVIDERS, provider_status
 
 router = APIRouter(prefix="/api", tags=["chat"])
 
@@ -38,6 +38,12 @@ class ChatResponse(BaseModel):
 def providers() -> dict[str, str]:
     """Fournisseurs disponibles et modèle utilisé par chacun."""
     return {name: model for name, (_, model) in PROVIDERS.items()}
+
+
+@router.get("/providers/status")
+def providers_status() -> dict[str, dict]:
+    """Disponibilité de chaque fournisseur : {model, kind (cloud | local), available, detail}."""
+    return provider_status()
 
 
 @router.post("/chat")
