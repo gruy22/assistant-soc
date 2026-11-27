@@ -4,6 +4,7 @@ Assistant IA pour un SOC (Security Operations Center), réalisé dans le cadre d
 
 - Dépôt GitHub **public** : https://github.com/gruy22/assistant-soc (branche `main`)
 - Langue du projet : français (commentaires, commits, documentation)
+- `README.md` à la racine : présentation publique du projet (fonctionnalités, architecture, démarrage, déploiement, API), captures dans `docs/screenshots/` (prises avec Edge headless sur les tickets fictifs). Le mettre à jour quand les écrans, l'API ou les commandes changent.
 
 ## Architecture cible
 
