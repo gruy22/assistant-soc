@@ -1,4 +1,17 @@
-# Image de l'API assistant SOC. Contexte de build : la racine du projet (voir .dockerignore).
+# Image de l'assistant SOC : API FastAPI + frontend React compilé, servi par FastAPI.
+# Contexte de build : la racine du projet (voir .dockerignore).
+
+# --- Étape 1 : compilation du frontend (Node n'est pas gardé dans l'image finale) ---
+FROM node:24-slim AS frontend
+
+WORKDIR /frontend
+# Dépendances d'abord : cette couche reste en cache tant que package*.json ne changent pas
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
+# --- Étape 2 : API Python ---
 FROM python:3.12-slim
 
 # uv, même version qu'en local
@@ -11,8 +24,10 @@ COPY api/pyproject.toml api/uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
 COPY api/ ./
-# Les scripts lisent data/ à côté de api/ (voir scripts/analyse_tickets.py)
+# Les scripts lisent data/ à côté de api/ (voir triage.py)
 COPY data/ /app/data/
+# main.py sert frontend/dist à la racine du site
+COPY --from=frontend /frontend/dist /app/frontend/dist
 
 # Pas de .env dans l'image : les clés arrivent par les variables d'environnement du conteneur
 ENV PATH="/app/api/.venv/bin:$PATH" \

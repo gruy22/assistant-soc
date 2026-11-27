@@ -3,11 +3,15 @@ locals {
 
   # Fichiers qui entrent dans l'image (même périmètre que .dockerignore). Leur empreinte
   # déclenche la reconstruction de l'image, puis le remplacement du conteneur.
-  # (pas de motif {a,b} : fileset le refuse sous Windows)
+  # (pas de motif {a,b} : fileset le refuse sous Windows ; pour le frontend, des motifs ciblés
+  # évitent de parcourir node_modules/ et dist/)
   source_files = sort([
     for f in setunion(
       fileset(local.project_root, "api/**"),
       fileset(local.project_root, "data/**"),
+      fileset(local.project_root, "frontend/*"),
+      fileset(local.project_root, "frontend/src/**"),
+      fileset(local.project_root, "frontend/public/**"),
       fileset(local.project_root, ".dockerignore"),
     ) : f
     if !startswith(f, "api/.venv/") && !strcontains(f, "__pycache__") && !endswith(f, ".env") && !strcontains(f, ".db")

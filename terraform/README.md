@@ -1,8 +1,8 @@
 # Déploiement de l'assistant SOC avec Terraform
 
-Ce projet déploie l'API (FastAPI, playground compris) dans un conteneur Docker sur la VM Debian 13 créée par `../vagrant/Vagrantfile`.
+Ce projet déploie l'application dans un conteneur Docker sur la VM Debian 13 créée par `../vagrant/Vagrantfile`. Le conteneur contient l'API FastAPI et l'interface React compilée, servie par FastAPI à la racine du site.
 
-Terraform pilote le Docker de la VM **à distance, par SSH**, avec le provider `kreuzwerker/docker`. L'image est construite dans la VM à partir du code local (`api/` et `data/`, voir `../.dockerignore`) : aucune copie manuelle n'est nécessaire.
+Terraform pilote le Docker de la VM **à distance, par SSH**, avec le provider `kreuzwerker/docker`. L'image est construite dans la VM à partir du code local (`api/`, `data/` et `frontend/`, voir `../.dockerignore`) : aucune copie manuelle n'est nécessaire. Le frontend est compilé par une étape Node du `Dockerfile`, et Node ne reste pas dans l'image finale.
 
 ## Prérequis
 
@@ -40,11 +40,11 @@ terraform plan      # affiche ce qui va changer
 terraform apply
 ```
 
-À la fin, Terraform affiche les adresses de l'API, du playground et de la documentation. L'`apply` attend que le conteneur soit déclaré sain par sa vérification sur `/health`.
+À la fin, Terraform affiche les adresses de l'application (`app_url`, http://192.168.116.50:8000/), de l'API et de la documentation. L'`apply` attend que le conteneur soit déclaré sain par sa vérification sur `/health`.
 
 ## Mettre à jour après une modification du code
 
-Relancer `terraform apply`. Une empreinte des fichiers de `api/` et `data/` détecte les changements : l'image est reconstruite et le conteneur remplacé. Sans modification, `terraform plan` répond « No changes ».
+Relancer `terraform apply`. Une empreinte des fichiers de `api/`, `data/` et `frontend/` (hors `node_modules/` et `dist/`) détecte les changements : l'image est reconstruite et le conteneur remplacé. Sans modification, `terraform plan` répond « No changes ».
 
 ## Base de données des analyses
 

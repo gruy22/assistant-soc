@@ -3,9 +3,9 @@ output "api_url" {
   value       = "http://${var.vm_host}:${var.api_port}"
 }
 
-output "playground_url" {
-  description = "Interface de test (chat et analyse des tickets)"
-  value       = "http://${var.vm_host}:${var.api_port}/playground"
+output "app_url" {
+  description = "Interface React (chat, analyse des tickets, résultats)"
+  value       = "http://${var.vm_host}:${var.api_port}/"
 }
 
 output "docs_url" {

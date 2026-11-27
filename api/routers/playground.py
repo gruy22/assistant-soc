@@ -1,23 +1,19 @@
-"""Interface de test des LLM : page de chat, endpoint pour interroger un fournisseur
-et analyse en lot des tickets (via scripts/analyse_tickets.py et /triage, résultats en base)
-lancée depuis la page."""
+"""API du playground, utilisée par le frontend React (frontend/) : fournisseurs LLM, chat
+et analyse en lot des tickets (via scripts/analyse_tickets.py et /triage, résultats en base)."""
 
 import threading
 import time
 from collections import Counter
-from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
 import db
 from llm.clients import PROVIDERS
 from scripts.analyse_tickets import run_analysis
 from triage import load_tickets
-
-PAGE = Path(__file__).resolve().parent.parent / "static" / "playground.html"
 
 router = APIRouter(prefix="/playground", tags=["playground"])
 
@@ -46,9 +42,9 @@ class AskResponse(BaseModel):
 
 
 @router.get("", include_in_schema=False)
-def page() -> FileResponse:
-    """Page de chat pour tester les fournisseurs LLM."""
-    return FileResponse(PAGE)
+def page() -> RedirectResponse:
+    """Ancienne adresse de l'interface : elle est maintenant servie à la racine par le frontend React."""
+    return RedirectResponse("/")
 
 
 @router.get("/providers")
