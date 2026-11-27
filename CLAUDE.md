@@ -34,7 +34,9 @@ Fonctions de l'API :
 - `api/llm/clients.py` : une fonction par fournisseur LLM, toutes avec la signature `fournisseur(prompt: str, system: str | None = None, history: list[Message] | None = None, max_tokens: int | None = None) -> str`, température 0.1 pour toutes. `max_tokens` coupe la réponse générée (Gemini `max_output_tokens`, Ollama `num_predict`). `history` = messages précédents `{"role": "user" | "assistant", "content": ...}` ; seuls les `HISTORY_MAX_MESSAGES` (6, soit 3 échanges) derniers sont envoyés au modèle.
   - `gemini()` : modèle `gemini-3.5-flash-lite` (le 3.1 Flash-Lite, moins cher, était trop souvent saturé ; la température est prise en compte jusqu'aux modèles 3.5 et ignorée à partir de 3.6 ; réflexion `MINIMAL`).
   - `ollama()` : modèle local `phi4-mini` via l'API Ollama (`POST /api/chat`, `http://127.0.0.1:11434`, surchargeable par la variable `OLLAMA_HOST`), appelée avec `httpx`. Sous Windows, Ollama renvoie parfois 500 alors que la génération a réussi (« health resp: … wsarecv ») : `ollama()` réessaie une fois sur les erreurs 5xx, puis lève une `RuntimeError` avec le vrai message d'Ollama (champ `error`).
-  - `PROVIDERS` : registre `nom -> (fonction, modèle)` (`gemini`, `phi4`) ; ajouter un fournisseur ici le rend disponible dans le playground.
+  - `qwen()` : modèle local `qwen3.5:4b` via Ollama, **réflexion désactivée** (`"think": false` ; Qwen3.5 est un modèle à réflexion, sinon très lent sur CPU). Les appels Ollama passent par `_ollama_chat(model, ...)` commun (n'envoie `think` qu'aux modèles à réflexion : Ollama le refuse sur les autres).
+  - `PROVIDERS` : registre `nom -> (fonction, modèle)` (`gemini`, `phi4`, `qwen`) ; ajouter un fournisseur ici le rend disponible dans le playground (chat et cartes d'analyse).
+  - Comparaison locale du 27/11/2026 (6 premiers tickets, mode complet, CPU i7-1165G7 sans GPU) : phi4-mini ≈ 13 s/ticket (128 tokens, 12 tok/s, classe presque tout en HIGH) ; qwen3.5:4b ≈ 27 s/ticket (178 tokens, 9 tok/s, plus nuancé : surtout MEDIUM, réponses plus détaillées) ; qwen3.5:2b ≈ 23 s/ticket (plus bavard, donc pas plus rapide) : non retenu. Mode rapide qwen ≈ 10 s/ticket.
 - `api/routers/playground.py` + `api/static/playground.html` : interface de test type chat, sur http://127.0.0.1:8000/playground, avec bascule entre fournisseurs. Endpoints : `GET /playground/providers`, `POST /playground/ask` `{provider, prompt, system?, max_tokens?, history}` (`system` s'ajoute au prompt SOC, il ne le remplace pas) → `{provider, model, answer, duration_s}`. Mémoire de conversation courte : la page garde l'historique côté navigateur (échanges réussis, partagés entre fournisseurs, remis à zéro par « Effacer ») et envoie les 6 derniers messages ; le serveur ne stocke rien.
 - `api/llm/prompts.py` : `SOC_SYSTEM_PROMPT`, règles communes à **tous** les utilisateurs et tous les appels LLM (rôle analyste SOC L2, contexte PME 500 postes AD + Linux / équipe de 2, réponses en français, 3 actions max, « incertitude » plutôt qu'inventer, format Sévérité HIGH/MEDIUM/LOW + Explication 2 phrases + Actions numérotées). Chaque fonction de `clients.py` l'applique toujours ; le paramètre `system` ne fait qu'ajouter des instructions à la suite, il ne le remplace pas.
 - `api/scripts/analyse_tickets.py` : envoie chaque ticket de `data/tickets.json` à `POST /playground/ask` (l'API doit tourner) et compte les tickets par sévérité (HIGH / MEDIUM / LOW / INCERTITUDE, plus NON RECONNUE et ERREUR). Options : `--provider` (obligatoire), `--limit`, `--rapide`, `--workers` (appels simultanés : 1 par défaut pour phi4, car Ollama sur CPU traite un appel à la fois et produit plus d'erreurs 500 en parallèle ; 4 sinon), `--output` (détail JSON par ticket). **Mode rapide** : consigne « sévérité seule » ajoutée au prompt + réponse coupée à 12 tokens (`FAST_MAX_TOKENS`), car les modèles ignorent souvent la consigne ; la ligne « Sévérité » arrive en premier et reste lisible. Mesuré sur 10 tickets : phi4 ≈ 3 s par ticket au lieu de 12-14 s, même classement que le mode complet. Ex. : `uv run python scripts/analyse_tickets.py --provider gemini --limit 10`. La fonction `run_analysis()` est réutilisée par le playground.
@@ -47,7 +49,8 @@ Le cours avance étape par étape : ne pas écrire de code ni générer de donn�
 
 Commandes (depuis `api/`) :
 - Lancer l'API en local avec rechargement : `uv run uvicorn main:app --reload --host 127.0.0.1 --port 8000` (docs : http://127.0.0.1:8000/docs, playground : http://127.0.0.1:8000/playground)
-- Modèle local : `ollama pull phi4-mini` (une fois) ; Ollama doit tourner (service lancé au démarrage de Windows, port 11434)
+- Modèles locaux : `ollama pull phi4-mini` et `ollama pull qwen3.5:4b` (une fois) ; Ollama doit tourner (application lancée au démarrage de Windows, port 11434)
+- Les modèles Ollama sont stockés sur **`D:\Ollama\models`** (C: manque de place). Le réglage qui compte est celui de l'application Ollama (paramètre « Model location », colonne `models` de `%LOCALAPPDATA%\Ollama\db.sqlite`) : il prime sur la variable `OLLAMA_MODELS` (aussi réglée sur ce chemin, au niveau utilisateur).
 - Ajouter une dépendance : `uv add <paquet>`
 - Exécuter dans l'environnement du projet : `uv run <commande>`
 - Sous Windows, arrêter uvicorn avant `uv add` / `uv sync` : le serveur verrouille des fichiers de `.venv` et l'installation échoue (« Accès refusé »).
@@ -55,7 +58,7 @@ Commandes (depuis `api/`) :
 ## Stack
 
 - **Backend** : Python 3.12, FastAPI, dépendances gérées avec `uv` (`api/pyproject.toml`)
-- **LLM** : cloud (Google Gemini, clé `GEMINI_API_KEY`) + local (Ollama, `phi4-mini`)
+- **LLM** : cloud (Google Gemini, clé `GEMINI_API_KEY`) + local (Ollama, `phi4-mini` et `qwen3.5:4b`)
 - **RAG** : découpage, embeddings et recherche sur `data/`
 - **Frontend** : React
 - **Infra** : Terraform 1.16.x (fournisseur cloud : _à définir_)
@@ -71,7 +74,7 @@ Commandes (depuis `api/`) :
 ## Environnement de développement
 
 - Windows 11, PowerShell
-- Outils installés : git, GitHub CLI (`gh`, compte `gruy22`), Terraform, Node.js/npm, Python 3.12, uv, Ollama 0.40.8
+- Outils installés : git, GitHub CLI (`gh`, compte `gruy22`), Terraform, Node.js/npm, Python 3.12, uv, Ollama (0.40.18, mise à jour automatique)
 
 ## Conventions
 

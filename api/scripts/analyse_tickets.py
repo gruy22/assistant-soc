@@ -37,7 +37,7 @@ FAST_INSTRUCTIONS = (
 FAST_MAX_TOKENS = 12
 # Ollama sur CPU traite un appel à la fois : en envoyer plusieurs ne fait que créer une file
 # d'attente et favorise ses erreurs 500 intermittentes.
-DEFAULT_WORKERS = {"phi4": 1}
+DEFAULT_WORKERS = {"phi4": 1, "qwen": 1}
 
 
 def parse_args() -> argparse.Namespace:
@@ -45,7 +45,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--provider", required=True, help="fournisseur enregistré (ex. gemini, phi4)")
     parser.add_argument("--url", default="http://127.0.0.1:8000", help="adresse de l'API")
     parser.add_argument("--limit", type=int, help="n'analyser que les N premiers tickets")
-    parser.add_argument("--workers", type=int, help="appels simultanés (défaut : 1 pour phi4, 4 sinon)")
+    parser.add_argument("--workers", type=int, help="appels simultanés (défaut : 1 pour les modèles locaux, 4 sinon)")
     parser.add_argument("--output", type=Path, help="fichier JSON où enregistrer le détail par ticket")
     parser.add_argument("--rapide", action="store_true", help="ne demander que la sévérité (bien plus rapide)")
     return parser.parse_args()

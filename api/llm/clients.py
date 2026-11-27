@@ -28,8 +28,11 @@ TEMPERATURE = 0.1
 # Réflexion au minimum pour limiter les tokens de sortie
 GEMINI_THINKING_LEVEL = types.ThinkingLevel.MINIMAL
 
-# Modèle local servi par Ollama (télécharger avec : ollama pull phi4-mini)
+# Modèles locaux servis par Ollama (télécharger avec : ollama pull <modèle>)
 OLLAMA_MODEL = "phi4-mini"
+# Qwen3.5 est un modèle à réflexion : elle est désactivée (« think »), sinon des centaines
+# de tokens de réflexion seraient générés avant la réponse, très lent sur CPU.
+QWEN_MODEL = "qwen3.5:4b"
 OLLAMA_URL = os.getenv("OLLAMA_HOST", "http://127.0.0.1:11434")
 # Exécution locale, parfois lente sur CPU
 OLLAMA_TIMEOUT_S = 300
@@ -99,9 +102,28 @@ def gemini(
 def ollama(
     prompt: str, system: str | None = None, history: list[Message] | None = None, max_tokens: int | None = None
 ) -> str:
-    """Envoie le prompt au modèle local (Ollama) et renvoie la réponse texte."""
+    """Envoie le prompt au modèle local phi4-mini (Ollama) et renvoie la réponse texte."""
+    return _ollama_chat(OLLAMA_MODEL, prompt, system, history, max_tokens)
+
+
+def qwen(
+    prompt: str, system: str | None = None, history: list[Message] | None = None, max_tokens: int | None = None
+) -> str:
+    """Envoie le prompt au modèle local Qwen3.5 (Ollama), réflexion désactivée."""
+    return _ollama_chat(QWEN_MODEL, prompt, system, history, max_tokens, think=False)
+
+
+def _ollama_chat(
+    model: str,
+    prompt: str,
+    system: str | None,
+    history: list[Message] | None,
+    max_tokens: int | None,
+    think: bool | None = None,
+) -> str:
+    """Appel commun à l'API Ollama /api/chat, avec nouvelle tentative sur les erreurs 5xx."""
     payload = {
-        "model": OLLAMA_MODEL,
+        "model": model,
         "messages": [
             {"role": "system", "content": _build_system(system)},
             *_recent(history),
@@ -111,6 +133,9 @@ def ollama(
         # num_predict = -1 : pas de limite
         "options": {"temperature": TEMPERATURE, "num_predict": max_tokens or -1},
     }
+    # Uniquement pour les modèles à réflexion : Ollama refuse « think » sur les autres
+    if think is not None:
+        payload["think"] = think
     for attempt in range(1, OLLAMA_ATTEMPTS + 1):
         response = httpx.post(f"{OLLAMA_URL}/api/chat", json=payload, timeout=OLLAMA_TIMEOUT_S)
         if response.status_code < 500 or attempt == OLLAMA_ATTEMPTS:
@@ -132,4 +157,5 @@ def _ollama_error(response: httpx.Response) -> str:
 PROVIDERS: dict[str, tuple[Callable[[str, str | None, list[Message] | None, int | None], str], str]] = {
     "gemini": (gemini, GEMINI_MODEL),
     "phi4": (ollama, OLLAMA_MODEL),
+    "qwen": (qwen, QWEN_MODEL),
 }
