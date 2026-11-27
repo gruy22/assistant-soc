@@ -37,6 +37,17 @@ variable "ollama_url" {
   default     = "http://192.168.116.1:11434"
 }
 
+variable "gemini_rpm" {
+  description = "Requêtes Gemini par minute autorisées par l'API (15 = offre gratuite ; à augmenter avec une offre payante)"
+  type        = number
+  default     = 15
+
+  validation {
+    condition     = var.gemini_rpm >= 1
+    error_message = "gemini_rpm doit valoir au moins 1."
+  }
+}
+
 variable "api_port" {
   description = "Port de la VM sur lequel l'API est publiée"
   type        = number

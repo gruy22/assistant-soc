@@ -28,6 +28,7 @@ Les autres variables ont des valeurs par défaut adaptées à la VM Vagrant :
 | `ssh_private_key_path` | clé générée par Vagrant | chemin de la clé privée (seul le chemin est configuré, jamais la clé) |
 | `ollama_url` | `http://192.168.116.1:11434` | Ollama de Windows, vu depuis la VM |
 | `api_port` | `8000` | port publié sur la VM |
+| `gemini_rpm` | `15` | requêtes Gemini par minute, partagées par tous les appels de l'API (quota de l'offre gratuite) |
 | `data_volume_name` | `assistant-soc-data` | volume Docker de la base des analyses |
 
 > **Attention :** le fichier d'état `terraform.tfstate` contient la clé Gemini en clair, c'est le fonctionnement normal de Terraform. Il est ignoré par git : ne jamais le commiter ni le partager.

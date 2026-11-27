@@ -56,6 +56,7 @@ resource "docker_container" "api" {
     "GEMINI_API_KEY=${var.gemini_api_key}",
     "OLLAMA_HOST=${var.ollama_url}",
     "DB_PATH=/app/var/assistant-soc.db",
+    "GEMINI_RPM=${var.gemini_rpm}",
   ]
 
   volumes {
