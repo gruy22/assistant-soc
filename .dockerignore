@@ -8,3 +8,8 @@ api/.venv
 **/__pycache__
 **/.env
 **/.env.*
+
+# Bases de données (la base de dev ne doit pas partir en prod)
+**/*.db
+**/*.db-wal
+**/*.db-shm

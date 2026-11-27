@@ -9,11 +9,15 @@ from fastapi import FastAPI
 ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
 load_dotenv(ENV_FILE)
 
-# Importé après load_dotenv : les clients LLM lisent les variables d'environnement
-from routers import playground  # noqa: E402
+# Importé après load_dotenv : les clients LLM et la base lisent les variables d'environnement
+import db  # noqa: E402
+from routers import playground, triage  # noqa: E402
+
+db.init_db()
 
 app = FastAPI(title="Assistant SOC")
 app.include_router(playground.router)
+app.include_router(triage.router)
 
 
 @app.get("/health")

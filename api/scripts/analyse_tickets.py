@@ -1,17 +1,20 @@
 """Analyse les tickets de data/tickets.json avec un LLM et compte les tickets par sévérité.
 
-Chaque ticket est envoyé à l'endpoint POST /playground/ask de l'API (qui doit tourner).
+Chaque ticket est envoyé à l'endpoint POST /triage de l'API (qui doit tourner) : l'analyse est
+enregistrée dans la base de l'API visée (dev ou prod). Les tickets déjà analysés avec le même
+fournisseur dans le même mode sont ignorés, sauf avec --tout.
 Le playground utilise aussi ce script (fonction `run_analysis`) pour ses boutons d'analyse.
 
 Usage (depuis api/) :
     uv run python scripts/analyse_tickets.py --provider gemini
     uv run python scripts/analyse_tickets.py --provider phi4 --limit 10 --output resultats.json
     uv run python scripts/analyse_tickets.py --provider phi4 --rapide   # sévérité seule, bien plus rapide
+    uv run python scripts/analyse_tickets.py --provider phi4 --tout     # réanalyse aussi les tickets déjà faits
 """
 
 import argparse
 import json
-import re
+import sys
 import threading
 import time
 from collections import Counter
@@ -21,20 +24,11 @@ from pathlib import Path
 
 import httpx
 
-TICKETS_FILE = Path(__file__).resolve().parents[2] / "data" / "tickets.json"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from triage import load_tickets  # noqa: E402
+
 SEVERITIES = ["HIGH", "MEDIUM", "LOW", "INCERTITUDE"]
-# Ligne « Sévérité : HIGH » du format de sortie imposé par le prompt SOC (gras Markdown toléré)
-SEVERITY_RE = re.compile(r"s[ée]v[ée]rit[ée]\W*(HIGH|MEDIUM|LOW|INCERTITUDE)", re.IGNORECASE)
 TIMEOUT_S = 600
-# Mode rapide : seule la sévérité est demandée. L'explication et les actions représentent
-# l'essentiel des tokens générés, donc du temps d'analyse (≈ 140 tokens par ticket).
-# Les modèles ignorent souvent la consigne (le prompt SOC impose le format complet) : la réponse
-# est donc aussi coupée après FAST_MAX_TOKENS, la ligne « Sévérité » arrivant en premier.
-FAST_INSTRUCTIONS = (
-    "Mode tri rapide : réponds uniquement par la ligne « Sévérité : <HIGH, MEDIUM, LOW ou incertitude> », "
-    "sans explication ni actions."
-)
-FAST_MAX_TOKENS = 12
 # Ollama sur CPU traite un appel à la fois : en envoyer plusieurs ne fait que créer une file
 # d'attente et favorise ses erreurs 500 intermittentes.
 DEFAULT_WORKERS = {"phi4": 1, "qwen": 1}
@@ -44,36 +38,31 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--provider", required=True, help="fournisseur enregistré (ex. gemini, phi4)")
     parser.add_argument("--url", default="http://127.0.0.1:8000", help="adresse de l'API")
-    parser.add_argument("--limit", type=int, help="n'analyser que les N premiers tickets")
+    parser.add_argument("--limit", type=int, help="ne prendre que les N premiers tickets")
     parser.add_argument("--workers", type=int, help="appels simultanés (défaut : 1 pour les modèles locaux, 4 sinon)")
     parser.add_argument("--output", type=Path, help="fichier JSON où enregistrer le détail par ticket")
     parser.add_argument("--rapide", action="store_true", help="ne demander que la sévérité (bien plus rapide)")
+    parser.add_argument("--tout", action="store_true", help="réanalyser aussi les tickets déjà analysés")
     return parser.parse_args()
 
 
-def extract_severity(answer: str) -> str:
-    match = SEVERITY_RE.search(answer)
-    return match.group(1).upper() if match else "NON RECONNUE"
-
-
 def analyse(client: httpx.Client, url: str, provider: str, ticket: dict, fast: bool = False) -> dict:
-    """Envoie un ticket à l'API et renvoie sa sévérité (ou l'erreur)."""
-    prompt = "Analyse ce ticket SOC :\n" + json.dumps(ticket, ensure_ascii=False, indent=2)
-    payload = {"provider": provider, "prompt": prompt}
-    if fast:
-        payload |= {"system": FAST_INSTRUCTIONS, "max_tokens": FAST_MAX_TOKENS}
+    """Fait analyser un ticket par l'API et renvoie sa sévérité (ou l'erreur)."""
+    payload = {"ticket_id": ticket["id"], "provider": provider, "mode": "rapide" if fast else "complet"}
     try:
-        response = client.post(f"{url}/playground/ask", json=payload)
+        response = client.post(f"{url}/triage", json=payload)
         data = response.json()
         if response.is_error:
             return {"id": ticket["id"], "severity": "ERREUR", "error": data.get("detail", response.text)}
-        return {"id": ticket["id"], "severity": extract_severity(data["answer"]), "answer": data["answer"]}
+        return {"id": ticket["id"], "severity": data["severity"], "answer": data["answer"]}
     except (httpx.HTTPError, ValueError) as exc:
         return {"id": ticket["id"], "severity": "ERREUR", "error": f"{type(exc).__name__} : {exc}"}
 
 
-def load_tickets(limit: int | None = None) -> list[dict]:
-    return json.loads(TICKETS_FILE.read_text(encoding="utf-8"))[:limit]
+def already_analysed(url: str, provider: str, fast: bool) -> set[str]:
+    """Tickets déjà analysés dans la base de l'API visée, pour ce fournisseur et ce mode."""
+    params = {"provider": provider, "mode": "rapide" if fast else "complet"}
+    return set(httpx.get(f"{url}/triage/analysed", params=params, timeout=30).raise_for_status().json())
 
 
 def run_analysis(
@@ -115,9 +104,17 @@ def main() -> None:
     providers = httpx.get(f"{args.url}/playground/providers").json()
     if args.provider not in providers:
         raise SystemExit(f"Fournisseur inconnu : {args.provider} (disponibles : {', '.join(providers)})")
+
+    skipped = 0
+    if not args.tout:
+        done_ids = already_analysed(args.url, args.provider, args.rapide)
+        pending = [t for t in tickets if t["id"] not in done_ids]
+        skipped = len(tickets) - len(pending)
+        tickets = pending
     print(f"{len(tickets)} tickets à analyser avec {args.provider} ({providers[args.provider]}), "
           f"mode {'rapide' if args.rapide else 'complet'}, "
-          f"{args.workers or DEFAULT_WORKERS.get(args.provider, 4)} appel(s) simultané(s)\n")
+          f"{args.workers or DEFAULT_WORKERS.get(args.provider, 4)} appel(s) simultané(s)"
+          + (f", {skipped} déjà analysé(s) ignoré(s) (--tout pour les refaire)" if skipped else "") + "\n")
 
     done = 0
 

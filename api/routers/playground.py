@@ -1,5 +1,6 @@
 """Interface de test des LLM : page de chat, endpoint pour interroger un fournisseur
-et analyse en lot des tickets (via scripts/analyse_tickets.py) lancée depuis la page."""
+et analyse en lot des tickets (via scripts/analyse_tickets.py et /triage, résultats en base)
+lancée depuis la page."""
 
 import threading
 import time
@@ -11,8 +12,10 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+import db
 from llm.clients import PROVIDERS
-from scripts.analyse_tickets import load_tickets, run_analysis
+from scripts.analyse_tickets import run_analysis
+from triage import load_tickets
 
 PAGE = Path(__file__).resolve().parent.parent / "static" / "playground.html"
 
@@ -78,10 +81,11 @@ def ask(request: AskRequest) -> AskResponse:
 # y compris lors d'un rechargement automatique après modification d'un fichier .py).
 
 class AnalysisJob:
-    def __init__(self, provider: str, total: int, mode: str) -> None:
+    def __init__(self, provider: str, total: int, mode: str, skipped: int) -> None:
         self.provider = provider
         self.total = total
         self.mode = mode  # "rapide" (sévérité seule) ou "complet"
+        self.skipped = skipped  # tickets déjà analysés, ignorés
         self.done = 0
         self.counts: Counter[str] = Counter()
         self.errors: list[str] = []
@@ -110,6 +114,7 @@ class AnalysisJob:
                 "mode": self.mode,
                 "status": self.status,
                 "total": self.total,
+                "skipped": self.skipped,
                 "done": self.done,
                 "counts": dict(self.counts),
                 "errors": self.errors,
@@ -147,6 +152,8 @@ class StartRequest(BaseModel):
     limit: int | None = Field(default=None, ge=1)
     # « rapide » : sévérité seule ; « complet » : sévérité, explication et actions
     mode: Literal["rapide", "complet"] = "complet"
+    # Ne pas réanalyser les tickets déjà en base pour ce fournisseur et ce mode
+    skip_analysed: bool = True
 
 
 @router.post("/analysis/{provider}/start")
@@ -160,9 +167,15 @@ def analysis_start(provider: str, request: Request, body: StartRequest | None = 
         if current and current.status in ("running", "stopping"):
             raise HTTPException(409, f"Une analyse {provider} est déjà en cours")
         tickets = load_tickets(body.limit)
-        job = AnalysisJob(provider, len(tickets), body.mode)
+        skipped = 0
+        if body.skip_analysed:
+            done_ids = db.analysed_ticket_ids(provider, body.mode)
+            pending = [t for t in tickets if t["id"] not in done_ids]
+            skipped = len(tickets) - len(pending)
+            tickets = pending
+        job = AnalysisJob(provider, len(tickets), body.mode, skipped)
         _jobs[provider] = job
-    # Le script appelle /playground/ask sur cette même API
+    # Le script appelle /triage sur cette même API, qui enregistre chaque analyse
     url = str(request.base_url).rstrip("/")
     threading.Thread(target=_run_job, args=(job, url, tickets), daemon=True).start()
     return job.snapshot()

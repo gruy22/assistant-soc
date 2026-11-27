@@ -18,7 +18,10 @@ COPY data/ /app/data/
 ENV PATH="/app/api/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1
 
-RUN useradd --create-home --uid 1000 app
+# /app/var : base SQLite (monté sur un volume Docker en prod). Créé ici avec le bon propriétaire :
+# Docker copie ces droits dans un volume neuf au premier montage.
+RUN useradd --create-home --uid 1000 app \
+    && mkdir -p /app/var && chown app:app /app/var
 USER app
 
 EXPOSE 8000

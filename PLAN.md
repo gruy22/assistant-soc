@@ -1,97 +1,86 @@
-# Plan : déploiement de l'application sur la VM Vagrant avec Terraform
+# Plan : base de données des tickets analysés
 
-Statut : **validé avec l'option A** (Ollama de Windows) et réalisé le 27/11/2026. API déployée sur http://192.168.116.50:8000 et vérifiée (Gemini via la VM, conteneur sain, aucun `.env` dans l'image, `plan` sans changement après l'`apply`, clé absente des fichiers versionnés). Ajustements : `use_legacy_builder = true` (le builder buildx cherchait un Docker local sous Windows) ; stockage d'images classique activé dans la VM. Ollama exposé au seul réseau VMnet8 (règle de pare-feu « Ollama - VMnet8 uniquement » créée par l'utilisateur en administrateur, puis réglage « Expose » d'Ollama) : phi4 (≈ 20 s) et qwen (≈ 31 s) répondent via l'API déployée.
+Statut : **validé avec SQLite** et réalisé le 27/11/2026. Vérifié en dev (3 tickets enregistrés, ignorés au 2e passage, refaits avec `--tout`, job du playground qui ignore les 3 et analyse les 2 suivants) et en prod (bases dev et prod séparées, analyses conservées après remplacement forcé du conteneur, `prevent_destroy` refuse la suppression du volume). Conséquence : `terraform destroy` complet est refusé ; pour retirer l'appli en gardant les données, cibler le conteneur et l'image (voir `terraform/README.md`).
 
-Les plans précédents (API, Gemini, Ollama, playground, analyse en lot) sont réalisés et figurent dans l'historique git.
+Les plans précédents (API, LLM, playground, analyse en lot, VM, Terraform) sont réalisés et figurent dans l'historique git.
 
 ## Objectif
 
-Une seule commande, `terraform apply`, depuis Windows, déploie l'API FastAPI (playground compris) sur la VM Debian 13 (`192.168.116.50`) dans un conteneur Docker. Chaque modification du code se redéploie avec la même commande. Le projet peut être publié sur GitHub : aucun secret n'est écrit dans les fichiers versionnés.
+Enregistrer chaque analyse de ticket dans une base persistante, pour :
+- savoir quels tickets ont déjà été analysés, par quel modèle, dans quel mode, avec quelle sévérité et quand ;
+- **ne pas réanalyser** un ticket déjà traité quand on relance une analyse en lot ;
+- retrouver les résultats après un redémarrage de l'API, un crash du PC ou un redéploiement.
 
-## Principe retenu
+Le dev (ton PC) et la prod (la VM) ont chacun leur propre base : elles ne se mélangent pas.
 
-Terraform pilote **le Docker de la VM à distance, via SSH**, avec le provider `kreuzwerker/docker` 4.7, dernière version au 27/11/2026. Ce choix évite d'installer quoi que ce soit en plus dans la VM, et c'est l'usage prévu par le provider.
+## Choix de la base : SQLite (proposé)
 
-```
-Windows (terraform apply)
-   │  SSH (clé Vagrant), Docker distant
-   ▼
-VM Debian 13, 192.168.116.50
-   └── conteneur « assistant-soc-api », port 8000
-          ├── Gemini (Internet)
-          └── Ollama (phi4, qwen), voir le point à trancher
-```
+| | **SQLite (proposé)** | PostgreSQL |
+|---|---|---|
+| Principe | Un simple fichier, géré par Python, sans serveur | Un serveur de base de données en conteneur |
+| Dev (Windows) | Rien à installer | Il faudrait Docker ou PostgreSQL sous Windows (non installés) |
+| Prod (VM) | Fichier dans un **volume Docker** créé par Terraform, qui survit aux redéploiements | Un conteneur de plus dans Terraform, un mot de passe à gérer comme secret, plus de RAM dans une VM déjà juste |
+| Usage concurrent | Suffisant ici : quelques écritures par seconde au maximum | Fait pour beaucoup d'utilisateurs simultanés |
+| Dépendance | `sqlite3`, inclus dans Python | Pilote à ajouter |
 
-- **Build :** l'image est construite par le Docker de la VM à partir du code local. D'après la doc, le contexte de build est lu sur la machine qui lance Terraform, donc il n'y a rien à copier à la main.
-- **Redéploiement automatique :** un `triggers` calcule une empreinte de tous les fichiers de `api/` et `data/`. Si un fichier change, `terraform apply` reconstruit l'image et remplace le conteneur. Sinon, il ne fait rien.
+SQLite suffit largement pour l'usage prévu, une équipe SOC de 2 personnes. Si le cours demande plus tard PostgreSQL, seul le module d'accès à la base changera.
 
 ## Étapes
 
-### 1. Conteneuriser l'API
+### 1. Le module de base de données : `api/db.py`
 
-- **`api/Dockerfile` :**
-  - image de base `python:3.12-slim` et `uv` ;
-  - installation des dépendances depuis `pyproject.toml` / `uv.lock` ;
-  - copie de `api/` et `data/` ;
-  - démarrage par `uvicorn main:app --host 0.0.0.0 --port 8000`, sans `--reload`, ce qui convient à la production.
-- **`.dockerignore` à la racine :** exclut `.env`, `.venv/`, `.vagrant/`, `terraform/`, `.git/` et les fichiers `*.tfstate`. **Le `.env` ne doit jamais entrer dans l'image.**
-- **Le code ne change pas :** `clients.py` lit déjà `GEMINI_API_KEY` et `OLLAMA_HOST` dans l'environnement. Dans le conteneur, `load_dotenv()` ne trouve aucun `.env` et ne fait rien.
+Une table `analyses`, avec une ligne par analyse. L'historique est conservé : un ticket peut être analysé par plusieurs modèles, et réanalysé.
 
-### 2. Préparer la VM (Vagrantfile)
-
-- **Stockage d'images :** si le build échoue à cause du stockage « containerd », ajouter au provisionnement `docker` un `/etc/docker/daemon.json` qui le désactive (`"features": {"containerd-snapshotter": false}`). À vérifier pendant l'exécution.
-
-### 3. Projet Terraform (`terraform/`)
-
-| Fichier | Contenu |
+| Colonne | Contenu |
 |---|---|
-| `versions.tf` | Terraform >= 1.6, provider `kreuzwerker/docker` ~> 4.7 |
-| `providers.tf` | `host = "ssh://<user>@<ip>:22"` et `ssh_opts` (clé privée, `StrictHostKeyChecking=accept-new`), tout venant des variables |
-| `variables.tf` | `vm_host`, `vm_user`, `ssh_private_key_path`, `gemini_api_key` (**sensitive**), `ollama_url`, `api_port`, `image_name` |
-| `main.tf` | `docker_image` (build + triggers) et `docker_container` : variables d'environnement, port, `restart = "unless-stopped"`, healthcheck sur `/health`, `wait = true` |
-| `outputs.tf` | URL de l'API, du playground et de la doc |
-| `terraform.tfvars.example` | modèle **sans valeur secrète**, à copier en `terraform.tfvars` |
-| `README.md` | prérequis, configuration, commandes, mise à jour, destruction |
+| `id` | identifiant de l'analyse |
+| `ticket_id` | ex. `TKT-0042` |
+| `provider`, `model` | ex. `phi4`, `phi4-mini` |
+| `mode` | `rapide` ou `complet` |
+| `severity` | HIGH, MEDIUM, LOW, INCERTITUDE, NON RECONNUE |
+| `answer` | réponse complète du modèle |
+| `duration_s` | durée de l'analyse |
+| `analysed_at` | date et heure (UTC) |
 
-### 4. Secrets : rien en dur
+- **Erreurs :** les appels en erreur ne sont **pas** enregistrés. Un ticket en erreur sera donc retenté à la prochaine analyse.
+- **Emplacement :** variable d'environnement `DB_PATH`.
+  - En dev, par défaut, `var/assistant-soc.db` à la racine du projet. Le dossier `var/` sera ignoré par git.
+  - En prod, un volume Docker (voir étape 5).
+- **Création :** la table est créée automatiquement au démarrage de l'API si elle n'existe pas.
 
-- **Clé Gemini :** variable `gemini_api_key` marquée `sensitive`, donc masquée dans la sortie de `plan` et `apply`. Deux façons de la fournir :
-  - dans `terraform/terraform.tfvars`, que le `.gitignore` exclut déjà (`*.tfvars`) ;
-  - ou par la variable d'environnement `TF_VAR_gemini_api_key`, sans aucun fichier.
-- **Le fichier d'état de Terraform contient la clé en clair.** C'est le fonctionnement normal de Terraform. `*.tfstate` est déjà dans le `.gitignore`, donc il reste local.
-- **Clé SSH :** seul son chemin est une variable, la clé elle-même n'est jamais copiée dans le projet. Par défaut, c'est la clé générée par Vagrant (`vagrant/.vagrant/...`, ignorée par git).
-- **Avant tout commit :** vérifier qu'aucun `.tfvars`, `.tfstate` ou `.env` n'est suivi par git.
+### 2. L'analyse d'un ticket passe par l'API : `POST /triage`
 
-### 5. Déployer et vérifier
+Aujourd'hui, le script construit le prompt lui-même et appelle `/playground/ask`. L'API ne sait donc pas qu'il s'agit d'un ticket, et ne peut pas l'enregistrer.
 
-Depuis `terraform/` :
+- **Nouvel endpoint `POST /triage` :** il reçoit `{ticket_id, provider, mode}`, retrouve le ticket dans `data/tickets.json`, l'analyse, lit la sévérité, **enregistre le résultat** et le renvoie. Il correspond à l'endpoint `/triage` prévu dans l'architecture du projet.
+- **Déplacement de la logique :** la construction du prompt, le mode rapide et la lecture de la sévérité passent du script vers l'API (`api/triage.py`). Le script et les boutons du playground appellent ensuite `/triage`.
+- **Conséquence :** une analyse lancée en ligne de commande contre la VM est enregistrée dans la base de la VM, et une analyse lancée en local dans la base locale.
 
-```bash
-terraform init
-terraform plan
-terraform apply
-```
+### 3. Consulter les résultats
 
-Vérifications :
-- `http://192.168.116.50:8000/health` répond depuis Windows ;
-- le playground fonctionne ;
-- un appel Gemini et un appel au modèle local passent par la VM ;
-- modifier un fichier, relancer `terraform apply` et vérifier que seuls l'image et le conteneur sont remplacés ;
-- un `apply` sans modification ne change rien.
+- `GET /triage/summary` : nombre de tickets déjà analysés sur le total, et répartition par sévérité, pour chaque modèle et chaque mode.
+- `GET /triage/analyses?ticket_id=…&provider=…` : le détail des analyses, filtrable.
 
-### 6. Finaliser
+### 4. Ne pas réanalyser
 
-- Mettre à jour `CLAUDE.md`.
+- **Analyse en lot (playground et script) :** une option « ignorer les tickets déjà analysés », **activée par défaut**. Un ticket est considéré comme déjà analysé s'il a une analyse réussie **pour le même modèle et le même mode**.
+- **Script :** option `--tout` pour forcer la réanalyse.
+- **Playground :** une case à cocher par carte, et l'affichage « déjà analysés : X / 500 », lu dans la base.
+
+### 5. Prod : persistance dans la VM (Terraform)
+
+- **Volume Docker :** un `docker_volume` `assistant-soc-data` est monté dans le conteneur, avec `DB_PATH` qui pointe dessus. Le conteneur est remplacé à chaque déploiement, mais **le volume est conservé**, et avec lui les analyses.
+- **Protection :** `prevent_destroy` sur le volume, pour qu'un `terraform destroy` ne supprime pas les données par erreur.
+- **Image :** `.dockerignore` exclut `var/` et `*.db`, pour qu'aucune base de dev n'entre dans l'image.
+
+### 6. Vérifications
+
+- Analyser 3 tickets, relancer et constater que les 3 sont ignorés. Avec `--tout`, ils sont réanalysés.
+- Redémarrer l'API et retrouver les résultats.
+- Dans la VM, après un redéploiement par `terraform apply`, les analyses sont toujours là.
+- Les bases de dev et de prod sont bien séparées.
+
+### 7. Finaliser
+
+- Mettre à jour `CLAUDE.md` et `terraform/README.md`.
 - Pas de commit automatique : il sera proposé à la fin.
-
-## Point à trancher : où tourne Ollama (phi4, qwen) ?
-
-| | **A. Ollama de Windows (proposé)** | B. Ollama dans un conteneur sur la VM |
-|---|---|---|
-| Principe | Le conteneur appelle `http://192.168.116.1:11434`, l'adresse de Windows sur le NAT VMware | Terraform déploie aussi un conteneur `ollama/ollama` et télécharge les modèles dans la VM |
-| Performance | 4 cœurs et 16 Go de RAM du PC, modèles déjà sur `D:` | 2 vCPU et 4 Go de RAM dans la VM : phi4 passe de justesse, **qwen 4B ne tient pas** sans passer la VM à 8 Go |
-| Espace disque | Rien de plus | +6 Go de modèles dans la VM |
-| Autonomie du déploiement | Dépend d'Ollama sur Windows | Tout est dans la VM |
-| À régler | Ollama n'écoute aujourd'hui que sur `127.0.0.1`. Il faut activer « Expose Ollama to the network » dans les paramètres d'Ollama, puis **restreindre l'accès au seul réseau VMnet8** par une règle du pare-feu Windows, sinon Ollama serait visible depuis ton Wi-Fi | Augmenter la RAM de la VM si on veut qwen |
-
-`ollama_url` reste une variable Terraform dans les deux cas : on pourra changer d'option plus tard sans toucher au code.

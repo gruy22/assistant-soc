@@ -80,7 +80,10 @@
   .job-actions { flex-wrap: wrap; justify-content: flex-end; }
   .job-actions input, .job-actions select { padding: 5px 6px; border: 1px solid var(--border); border-radius: 6px;
     background: var(--panel); color: var(--text); font: inherit; }
-  .job-actions input { width: 64px; }
+  .job-actions input[type="number"] { width: 64px; }
+  .job-actions label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+  .job .base { margin-top: 8px; font-size: 13px; color: var(--muted); }
+  .job .base b { color: var(--text); }
 </style>
 </head>
 <body>
@@ -239,14 +242,18 @@
             </select>
             <input type="number" min="1" max="${ticketsTotal}" value="${Math.min(10, ticketsTotal)}"
               title="Nombre de tickets à analyser (les premiers du fichier)"> / ${ticketsTotal}
+            <label title="Ne pas réanalyser les tickets déjà en base pour ce modèle et ce mode">
+              <input type="checkbox" checked> ignorer les déjà analysés</label>
             <button type="button"></button>
           </div>
         </div>
+        <div class="base">En base : <b data-f="base"></b></div>
         <div class="bar"><div></div></div>
         <div class="stats">
           <span>Statut : <b data-f="status"></b></span>
           <span>Mode : <b data-f="mode"></b></span>
           <span>Analysés : <b data-f="done"></b></span>
+          <span>Ignorés : <b data-f="skipped"></b></span>
           <span>Écoulé : <b data-f="elapsed"></b></span>
           <span>Restant : <b data-f="eta"></b></span>
           <span>Par ticket : <b data-f="per"></b></span>
@@ -255,6 +262,8 @@
           `<div class="${s.replace(" ", "-")}">${s}<b data-sev="${s}">0</b></div>`).join("")}</div>
         <div class="err"></div>`;
       card.querySelector("button").onclick = e => jobAction(name, e.currentTarget.dataset.action);
+      // Le compteur « En base » dépend du mode choisi
+      card.querySelector("select").onchange = () => renderBase(name, ticketsTotal);
       jobsEl.appendChild(card);
     }
     const running = job && (job.status === "running" || job.status === "stopping");
@@ -267,28 +276,42 @@
     button.className = running ? "stop" : "";
     button.disabled = Boolean(job && job.status === "stopping");
     button.textContent = running ? "Arrêter" : job ? "Relancer" : "Analyser";
-    card.querySelector("input").disabled = Boolean(running);
-    card.querySelector("select").disabled = Boolean(running);
+    for (const el of card.querySelectorAll("input, select")) el.disabled = Boolean(running);
 
     card.querySelector(".bar > div").style.width = pct + "%";
     set("status", job ? STATUS_LABEL[job.status] : "pas lancée");
     set("mode", job ? job.mode : "—");
     set("done", `${job ? job.done : 0} / ${job ? job.total : "—"} (${pct} %)`);
+    set("skipped", job ? job.skipped : "—");
     set("elapsed", duration(job && job.elapsed_s));
     set("eta", job && job.status === "running" ? duration(job.eta_s) : "—");
     set("per", job && job.per_ticket_s != null ? `${job.per_ticket_s} s` : "—");
     for (const s of SEVERITIES) card.querySelector(`[data-sev="${s}"]`).textContent = counts[s] || 0;
     card.querySelector(".err").textContent = job ? job.errors.join("\n") : "";
+    renderBase(name, ticketsTotal);
+  }
+
+  // Tickets déjà enregistrés en base pour ce modèle, dans le mode sélectionné
+  function renderBase(name, ticketsTotal) {
+    const card = document.getElementById("job-" + name);
+    const mode = card.querySelector("select").value;
+    const group = lastSummary.find(g => g.provider === name && g.mode === mode);
+    const sev = group ? SEVERITIES.filter(s => group.severities[s]).map(s => `${s} ${group.severities[s]}`).join(" · ") : "";
+    card.querySelector('[data-f="base"]').textContent =
+      `${group ? group.analysed : 0} / ${ticketsTotal} tickets analysés en mode ${mode}` + (sev ? ` (${sev})` : "");
   }
 
   let lastJobs = {};
+  let lastSummary = [];
 
   async function refreshJobs() {
-    const [providers, state] = await Promise.all([
+    const [providers, state, summary] = await Promise.all([
       fetch("/playground/providers").then(r => r.json()),
       fetch("/playground/analysis").then(r => r.json()),
+      fetch("/triage/summary").then(r => r.json()),
     ]);
     const jobs = lastJobs = state.jobs;
+    lastSummary = summary.groups;
     for (const [name, model] of Object.entries(providers)) renderJob(name, model, jobs[name], state.tickets_total);
     const active = Object.values(jobs).some(j => j.status === "running" || j.status === "stopping");
     if (active) document.getElementById("batch").open = true;
@@ -299,17 +322,19 @@
   async function jobAction(name, action) {
     const options = { method: "POST" };
     if (action === "start") {
-      const input = document.querySelector(`#job-${name} input`);
+      const input = document.querySelector(`#job-${name} input[type="number"]`);
       const mode = document.querySelector(`#job-${name} select`).value;
+      const skipAnalysed = document.querySelector(`#job-${name} input[type="checkbox"]`).checked;
       const limit = Math.max(1, Math.min(Number(input.max), Math.floor(Number(input.value)) || 1));
       input.value = limit;
       // Estimation à partir du débit de la dernière analyse de ce modèle dans le même mode, si elle existe
       const last = lastJobs[name];
       const per = last && last.mode === mode && last.per_ticket_s;
       const estimate = per ? ` (environ ${duration(Math.round(per * limit))} d'après la dernière analyse)` : "";
-      if (!confirm(`Analyser ${limit} ticket(s) avec ${name} en mode ${mode}${estimate} ?`)) return;
+      const skipText = skipAnalysed ? ", sans ceux déjà analysés" : ", y compris ceux déjà analysés";
+      if (!confirm(`Analyser les ${limit} premier(s) ticket(s) avec ${name} en mode ${mode}${skipText}${estimate} ?`)) return;
       options.headers = { "Content-Type": "application/json" };
-      options.body = JSON.stringify({ limit, mode });
+      options.body = JSON.stringify({ limit, mode, skip_analysed: skipAnalysed });
     }
     const res = await fetch(`/playground/analysis/${encodeURIComponent(name)}/${action}`, options);
     if (!res.ok) alert((await res.json()).detail || res.statusText);

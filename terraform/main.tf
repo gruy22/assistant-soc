@@ -10,7 +10,7 @@ locals {
       fileset(local.project_root, "data/**"),
       fileset(local.project_root, ".dockerignore"),
     ) : f
-    if !startswith(f, "api/.venv/") && !strcontains(f, "__pycache__") && !endswith(f, ".env")
+    if !startswith(f, "api/.venv/") && !strcontains(f, "__pycache__") && !endswith(f, ".env") && !strcontains(f, ".db")
   ])
   source_hash = sha1(join("", [for f in local.source_files : filesha1("${local.project_root}/${f}")]))
 }
@@ -32,6 +32,17 @@ resource "docker_image" "api" {
   }
 }
 
+# Base SQLite des analyses : le volume survit au remplacement du conteneur à chaque déploiement
+resource "docker_volume" "data" {
+  name = var.data_volume_name
+
+  # Un terraform destroy ne doit pas effacer les analyses par erreur. Pour vraiment supprimer
+  # le volume : retirer ce bloc, ou `docker volume rm` dans la VM.
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
 resource "docker_container" "api" {
   name    = var.container_name
   image   = docker_image.api.image_id
@@ -40,7 +51,13 @@ resource "docker_container" "api" {
   env = [
     "GEMINI_API_KEY=${var.gemini_api_key}",
     "OLLAMA_HOST=${var.ollama_url}",
+    "DB_PATH=/app/var/assistant-soc.db",
   ]
+
+  volumes {
+    volume_name    = docker_volume.data.name
+    container_path = "/app/var"
+  }
 
   ports {
     internal = 8000

@@ -49,6 +49,12 @@ variable "image_name" {
   default     = "assistant-soc-api"
 }
 
+variable "data_volume_name" {
+  description = "Volume Docker de la base SQLite des analyses (persistant entre les déploiements)"
+  type        = string
+  default     = "assistant-soc-data"
+}
+
 variable "container_name" {
   description = "Nom du conteneur de l'API"
   type        = string
