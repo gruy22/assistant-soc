@@ -1,54 +1,117 @@
-# Plan : page de statistiques
+# Plan : séparer le backend (API seule) et le frontend
 
-Statut : **réalisé** le 27/11/2026. Chiffres de `GET /triage/stats` vérifiés contre un recalcul indépendant (SQLite + tickets.json) en dev et en prod, pour les trois filtres de mode ; écran vérifié en thème sombre et clair, au survol, au focus clavier et sur téléphone ; déployé. Constat en route : le quota gratuit de Gemini (15 requêtes par minute) a refusé 73 tickets sur 94 lors du remplissage de la base de dev. Corrigé ensuite : régulation du débit (`GEMINI_RPM`, 15 par défaut) et nouvelles tentatives sur 429 dans `gemini()` ; 0 erreur sur 34 tickets en dev et 20 en prod.
+Statut : **validé avec les choix proposés** (préfixe `/api`, port 80, backend non exposé) et **réalisé** le 27/11/2026. Vérifié : en dev (anciennes routes en 404, script, lot dans le backend, les quatre écrans via Vite, chat) et en prod (nginx sert l'application et relaie `/api`, ancien port 8000 refusé, 54 analyses conservées, lot de 6 tickets sans erreur, réponse qwen de 28 s via le relais, `plan` sans changement, une modification d'un seul côté ne reconstruit que ce côté, remplacement de l'API sans redémarrer nginx). Limite du dernier test : Docker a réattribué la même IP à l'API ; le cas d'une IP différente repose sur le `resolver` de nginx.conf.
 
-Les plans précédents (API, LLM, analyse en lot, VM, Terraform, base SQLite, frontend React) sont réalisés et figurent dans l'historique git.
+Les plans précédents (API, LLM, VM, Terraform, base SQLite, frontend React, statistiques, quota Gemini) sont réalisés et figurent dans l'historique git.
 
 ## Objectif
 
-Un quatrième écran, **Statistiques**, dans le frontend React. Il résume ce que contient la base des analyses : avancement, sévérités, comparaison des modèles, et cohérence avec la nature des tickets.
+- **Backend = API seule :** il ne répond qu'en JSON, ne sert aucun fichier d'interface et ne contient rien du frontend, ni Node, ni build, ni redirection vers une page.
+- **Frontend = application à part :** son propre conteneur, qui n'utilise que l'API.
+- **Entre les deux, un contrat clair :** toutes les routes de l'API sous le préfixe **`/api`**.
 
-Les statistiques portent sur la base de l'environnement consulté : le dev (ton PC) ou la prod (la VM).
+## Situation actuelle
 
-## Contenu proposé
+| Où | Ce qui mélange backend et frontend |
+|---|---|
+| `api/main.py` | FastAPI sert le build React à la racine `/` (`StaticFiles`) |
+| `api/Dockerfile` | une étape Node compile le frontend et le met dans l'image du backend |
+| `api/routers/playground.py` | `GET /playground` redirige vers l'interface |
+| Analyse en lot | le backend **s'appelle lui-même en HTTP** à l'adresse utilisée par le navigateur ; derrière un relais, ce serait l'adresse du frontend |
+| Terraform | un seul conteneur pour les deux |
+| Routes | `/playground/...` est un nom d'écran, pas un nom d'API |
 
-Toutes les statistiques utilisent **la dernière analyse de chaque ticket**, par modèle et par mode, et peuvent être filtrées par mode (rapide, complet ou les deux).
+## Architecture cible
 
-| Bloc | Ce qu'il montre | Pourquoi |
+```
+Navigateur ──► http://192.168.116.50/              (port 80 de la VM)
+                 │
+                 ▼
+     conteneur « frontend » : nginx
+       ├── /        → fichiers React compilés
+       └── /api/... → relais vers le conteneur « api »
+                 │  réseau Docker privé (non exposé)
+                 ▼
+     conteneur « api » : FastAPI, JSON uniquement
+       ├── volume assistant-soc-data (base SQLite)
+       └── Gemini (Internet), Ollama (Windows, 192.168.116.1)
+```
+
+- **Un seul conteneur exposé, le frontend.** Le backend n'est joignable que par le réseau Docker interne, donc plus directement depuis l'extérieur.
+- **Pas de CORS :** nginx relaie `/api`, et le navigateur ne voit qu'une seule adresse, comme en dev avec le relais de Vite.
+
+## Contrat d'API : routes renommées sous `/api`
+
+| Aujourd'hui | Demain | Rôle |
 |---|---|---|
-| **Chiffres clés** | Tickets analysés sur 500 (au moins un modèle), nombre total d'analyses, part HIGH, durée moyenne d'une analyse | Vue d'ensemble en un coup d'œil |
-| **Avancement par modèle** | Pour chaque modèle et mode : tickets analysés sur 500, barre de progression | Savoir ce qu'il reste à analyser |
-| **Répartition des sévérités par modèle** | Barre empilée HIGH / MEDIUM / LOW / INCERTITUDE / NON RECONNUE par modèle | Voir si un modèle alarme trop (phi4 classe presque tout en HIGH) |
-| **Sévérité par catégorie de ticket** | Pour chaque catégorie (Brute force RDP, Phishing cliqué, Faux positif…) : répartition des sévérités | Vérifier que le classement a du sens (un C2 beaconing devrait être HIGH) |
-| **Faux positifs connus** | Parmi les 100 tickets marqués « autorisé par la DSI » (`whitelisted_by_dsi`), combien sont classés HIGH par chaque modèle | Mesurer les fausses alertes : un vrai indicateur de qualité pour un SOC |
-| **Accord entre modèles** | Sur les tickets analysés par plusieurs modèles (même mode) : pourcentage où ils donnent la même sévérité, avec un tableau croisé (ex. gemini HIGH / phi4 MEDIUM) | Comparer les modèles sur les mêmes tickets |
-| **Vitesse** | Durée moyenne par ticket, par modèle et par mode | Choisir le bon modèle selon le volume |
+| `GET /health` | `GET /api/health` | état de l'API |
+| `GET /playground/providers` | `GET /api/providers` | modèles disponibles |
+| `POST /playground/ask` | `POST /api/chat` | message de chat, avec mémoire (c'est le `/chat` prévu dans l'architecture du projet) |
+| `GET /playground/analysis` | `GET /api/batch` | état des analyses en lot |
+| `POST /playground/analysis/{p}/start` | `POST /api/batch/{p}/start` | lancer une analyse en lot |
+| `POST /playground/analysis/{p}/stop` | `POST /api/batch/{p}/stop` | l'arrêter |
+| `POST /triage` | `POST /api/triage` | analyser un ticket (enregistré en base) |
+| `GET /triage/summary`, `/analysed`, `/analyses`, `/stats` | `GET /api/triage/...` | consultation |
+| `/docs`, `/openapi.json` | `/api/docs`, `/api/openapi.json` | documentation interactive, joignable via le frontend |
+| `GET /playground` (redirection) | supprimée | rôle de frontend |
 
-## Réalisation
+Le nom « playground » disparaît du backend : `routers/playground.py` est découpé en `routers/chat.py` (fournisseurs et chat) et `routers/batch.py` (analyses en lot).
 
-### 1. API : `GET /triage/stats?mode=…`
+## Étapes
 
-- Les calculs sont faits côté serveur, dans `api/stats.py`. Ils croisent la base et `data/tickets.json` pour retrouver la catégorie et le marqueur « autorisé par la DSI ».
-- L'endpoint renvoie un seul objet JSON avec tous les blocs ci-dessus.
-- Le frontend n'a pas à recalculer quoi que ce soit, et les chiffres restent identiques quel que soit l'écran.
+### 1. Backend : API seule
 
-### 2. Frontend : onglet « Statistiques »
+- `main.py` : retirer `StaticFiles` et `FRONTEND_DIST`, préfixer toutes les routes par `/api`, et placer la documentation sur `/api/docs`.
+- Découper `routers/playground.py` en `chat.py` et `batch.py`, et supprimer la redirection.
+- **L'analyse en lot appelle directement l'analyse des tickets** (`triage.analyse_ticket`) dans le processus, au lieu de s'appeler elle-même en HTTP. Le problème d'adresse disparaît, et on économise un aller-retour réseau.
+- Le script `analyse_tickets.py` reste un client HTTP de l'API, sur les nouvelles routes `/api/...`.
+- `api/Dockerfile` : Python uniquement, sans étape Node.
+- `.dockerignore` à la racine : `api/` et `data/` seulement, plus `frontend/`.
 
-- Un nouvel écran `components/Stats.tsx` avec des **graphiques simples en SVG et CSS, sans nouvelle bibliothèque** : barres de progression, barres empilées, tableau croisé coloré. Couleurs des sévérités identiques au reste de l'application, en thème clair comme en sombre, avec les valeurs affichées et une légende.
-- Un filtre de mode et un bouton « Actualiser ».
-- L'écran se recharge à chaque fois qu'on l'affiche.
+### 2. Frontend : application à part
 
-### 3. Vérifications
+- `src/api.ts` : les nouvelles routes `/api/...`.
+- `vite.config.ts` : un seul relais, `/api`, vers l'API locale, avec le même réglage keep-alive.
+- Nouveau `frontend/Dockerfile` en deux étapes : compilation avec `node:24-slim`, puis service par **`nginx:1.30.8-alpine`**, la dernière version stable au 27/11/2026.
+- Nouveau `frontend/nginx.conf` :
+  - sert les fichiers compilés ;
+  - relaie `/api/` vers `http://api:8000`, avec un délai d'attente long (10 min), car les appels aux modèles locaux sont lents ;
+  - met en cache longtemps les fichiers à nom versionné (`/assets/`), mais jamais `index.html`.
+- Nouveau `frontend/.dockerignore` : exclut `node_modules/` et `dist/`.
 
-- Les chiffres de l'API sont comparés à un calcul indépendant fait directement sur la base, en dev.
-- Affichage vérifié en dev, en thème sombre, et sur une largeur de téléphone.
-- Déploiement par `terraform apply`, puis vérification en prod, qui a 30 analyses phi4 et 4 analyses gemini.
+### 3. Terraform : deux images, deux conteneurs
 
-### 4. Finaliser
+- Un `docker_network` privé, `assistant-soc`.
+- **api** : image construite depuis la racine (`api/Dockerfile`), **aucun port publié**, branchée au réseau sous le nom `api`, avec le volume de la base et les mêmes variables d'environnement.
+- **frontend** : image construite depuis `frontend/`, port publié sur la VM (variable `app_port`, voir ci-dessous), qui démarre après l'api.
+- **Une empreinte par partie :** modifier le frontend ne reconstruit que le frontend, et inversement.
+- Healthchecks : Python pour l'api, `wget` pour nginx.
+- Sorties : `app_url` et `docs_url` (`/api/docs`).
+- Le volume de la base, protégé par `prevent_destroy`, est conservé tel quel.
 
-- Mettre à jour `CLAUDE.md` et le README du frontend.
+### 4. Vérifications
+
+- **En dev :** l'API répond sur `/api/...` et plus rien sur `/`. Le frontend Vite fonctionne : chat, analyse en lot, résultats, statistiques. Le script `analyse_tickets.py` fonctionne.
+- **En prod :**
+  - l'interface est servie par nginx et l'API passe par le relais ;
+  - le backend **n'est pas joignable directement** depuis Windows ;
+  - une analyse en lot fonctionne ;
+  - les analyses déjà en base sont conservées ;
+  - un appel lent au modèle local passe sans coupure du relais ;
+  - un `terraform plan` sans modification ne change rien ;
+  - modifier un seul côté ne reconstruit que ce côté.
+
+### 5. Finaliser
+
+- Mettre à jour `CLAUDE.md`, `terraform/README.md` et `frontend/README.md`.
 - Pas de commit automatique : il sera proposé à la fin.
 
-## Point d'attention
+## Choix proposés (à valider)
 
-Les statistiques ne valent que par le nombre de tickets analysés. Aujourd'hui, la prod n'a que 34 analyses et le dev 11. Pour des chiffres parlants, notamment l'accord entre modèles et les faux positifs, il faudra analyser davantage de tickets avec plusieurs modèles. En mode rapide, Gemini analyse 500 tickets en quelques minutes.
+| Question | Proposition | Alternative |
+|---|---|---|
+| Routes | **Préfixe `/api` et noms d'API** (`/api/chat`, `/api/batch`…) : contrat clair, un seul chemin à relayer | Garder les noms actuels : moins de changements, mais « playground » reste dans le backend |
+| Adresse de l'application en prod | **Port 80** : http://192.168.116.50/ (variable `app_port`) | Garder le port 8000 : http://192.168.116.50:8000/ |
+| Accès direct au backend | **Aucun port publié** : uniquement via le relais `/api` du frontend | Le publier aussi, par exemple sur 8001, pour des tests directs |
+
+Dans tous les cas, le script `analyse_tickets.py` reste utilisable contre la prod en passant par le frontend (`--url http://192.168.116.50`).

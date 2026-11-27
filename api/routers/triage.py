@@ -1,4 +1,4 @@
-"""Endpoints /triage : analyser un ticket (résultat enregistré en base) et consulter les analyses."""
+"""Endpoints /api/triage : analyser un ticket (résultat enregistré en base) et consulter les analyses."""
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -8,7 +8,7 @@ import stats
 import triage
 from llm.clients import PROVIDERS
 
-router = APIRouter(prefix="/triage", tags=["triage"])
+router = APIRouter(prefix="/api/triage", tags=["triage"])
 
 
 class TriageRequest(BaseModel):

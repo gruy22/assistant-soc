@@ -5,9 +5,9 @@ Interface React (React 19, Vite 8, TypeScript), avec quatre écrans :
 - **Chat :** dialogue avec un modèle (gemini, phi4, qwen), avec la mémoire des 3 derniers échanges.
 - **Analyse des tickets :** analyse en lot de `data/tickets.json`, avec suivi en direct. Les tickets déjà analysés peuvent être ignorés.
 - **Résultats :** les analyses enregistrées en base, filtrables, avec la réponse complète.
-- **Statistiques :** chiffres clés, avancement, sévérités par modèle et par catégorie, faux positifs connus, accord entre modèles et vitesse (`GET /triage/stats`). Graphiques en CSS sans bibliothèque, chacun avec sa vue tableau.
+- **Statistiques :** chiffres clés, avancement, sévérités par modèle et par catégorie, faux positifs connus, accord entre modèles et vitesse (`GET /api/triage/stats`). Graphiques en CSS sans bibliothèque, chacun avec sa vue tableau.
 
-Le frontend n'utilise que l'API FastAPI du projet : `/playground/...` et `/triage/...`.
+Le frontend est une application à part : il ne communique avec le backend que par son API, sous **`/api`** (`/api/providers`, `/api/chat`, `/api/batch/...`, `/api/triage/...`). Le client typé est dans `src/api.ts`.
 
 ## Développement
 
@@ -18,7 +18,7 @@ npm install     # une seule fois
 npm run dev     # http://127.0.0.1:5173, rechargement instantané
 ```
 
-Vite relaie `/playground`, `/triage` et `/health` vers l'API locale (voir `vite.config.ts`). Le navigateur ne voit qu'un seul domaine, donc aucune configuration CORS n'est nécessaire.
+Vite relaie `/api` vers l'API locale (voir `vite.config.ts`). Le navigateur ne voit qu'un seul domaine, donc aucune configuration CORS n'est nécessaire.
 
 Autres commandes :
 
@@ -29,6 +29,11 @@ npm run lint    # oxlint
 
 ## Production
 
-Le `Dockerfile` (`api/Dockerfile`) compile le frontend dans une première étape, puis FastAPI sert `dist/` à la racine du site. L'API et l'interface ont la même adresse : http://192.168.116.50:8000/
+Le frontend a son propre conteneur :
 
-Pour déployer, lancer `terraform apply` dans `terraform/` : toute modification de `frontend/` déclenche un redéploiement.
+- **`Dockerfile`** : compilation avec `node:24-slim`, puis service par `nginx:1.30.8-alpine`. Node ne reste pas dans l'image finale.
+- **`nginx.conf`** : sert l'application et relaie `/api/` vers le conteneur du backend (`http://api:8000`, réseau Docker privé). Le délai d'attente est long (10 min) pour les modèles locaux, `index.html` n'est jamais mis en cache, et les fichiers de `/assets/` le sont pendant un an.
+
+L'application est sur http://192.168.116.50/. Le backend n'est pas exposé : il n'est joignable que par le relais `/api`.
+
+Pour déployer, lancer `terraform apply` dans `terraform/`. Une modification de `frontend/` ne reconstruit que l'image du frontend.

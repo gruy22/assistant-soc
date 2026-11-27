@@ -1,13 +1,11 @@
-# Liste blanche : seuls api/, data/ et frontend/ partent dans le contexte de build.
+# Contexte de build du backend (api/Dockerfile) : liste blanche, seuls api/ et data/ y entrent.
+# Le frontend a son propre contexte (frontend/) et son propre .dockerignore.
 *
 !api/
 !data/
-!frontend/
 
-# Jamais dans l'image : environnements locaux et secrets
+# Jamais dans l'image : environnement local et secrets
 api/.venv
-frontend/node_modules
-frontend/dist
 **/__pycache__
 **/.env
 **/.env.*

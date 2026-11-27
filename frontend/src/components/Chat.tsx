@@ -71,7 +71,7 @@ export function Chat({ providers }: { providers: Providers }) {
     setBubbles((b) => [...b, { id: userId, role: 'user', text: prompt }, { id: botId, role: 'bot', text: used, pending: true }])
     const update = (patch: Partial<Bubble>) => setBubbles((b) => b.map((x) => (x.id === botId ? { ...x, ...patch } : x)))
     try {
-      const res = await api.ask(used, prompt, history.current.slice(-HISTORY_SENT))
+      const res = await api.chat(used, prompt, history.current.slice(-HISTORY_SENT))
       history.current.push({ role: 'user', content: prompt }, { role: 'assistant', content: res.answer })
       update({ pending: false, text: res.answer, meta: `${res.provider} · ${res.model} · ${res.duration_s} s` })
     } catch (err) {

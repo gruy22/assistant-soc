@@ -1,4 +1,4 @@
-// Client typé de l'API FastAPI (mêmes chemins en dev, via le relais de Vite, et en prod).
+// Client typé de l'API FastAPI : toutes les routes sont sous /api (relayé par Vite en dev, par nginx en prod).
 
 export type Providers = Record<string, string> // nom -> modèle
 export type Mode = 'rapide' | 'complet'
@@ -116,26 +116,26 @@ const postJson = (body: unknown): RequestInit => ({
 })
 
 export const api = {
-  providers: () => request<Providers>('/playground/providers'),
+  providers: () => request<Providers>('/api/providers'),
 
-  ask: (provider: string, prompt: string, history: ChatMessage[]) =>
-    request<AskResponse>('/playground/ask', postJson({ provider, prompt, history })),
+  chat: (provider: string, prompt: string, history: ChatMessage[]) =>
+    request<AskResponse>('/api/chat', postJson({ provider, prompt, history })),
 
-  analysisState: () => request<AnalysisState>('/playground/analysis'),
+  batchState: () => request<AnalysisState>('/api/batch'),
 
-  startAnalysis: (provider: string, options: { limit: number; mode: Mode; skip_analysed: boolean }) =>
-    request<Job>(`/playground/analysis/${encodeURIComponent(provider)}/start`, postJson(options)),
+  startBatch: (provider: string, options: { limit: number; mode: Mode; skip_analysed: boolean }) =>
+    request<Job>(`/api/batch/${encodeURIComponent(provider)}/start`, postJson(options)),
 
-  stopAnalysis: (provider: string) =>
-    request<Job>(`/playground/analysis/${encodeURIComponent(provider)}/stop`, { method: 'POST' }),
+  stopBatch: (provider: string) =>
+    request<Job>(`/api/batch/${encodeURIComponent(provider)}/stop`, { method: 'POST' }),
 
-  summary: () => request<Summary>('/triage/summary'),
+  summary: () => request<Summary>('/api/triage/summary'),
 
-  stats: (mode: Mode | '') => request<Stats>(`/triage/stats${mode ? `?mode=${mode}` : ''}`),
+  stats: (mode: Mode | '') => request<Stats>(`/api/triage/stats${mode ? `?mode=${mode}` : ''}`),
 
   analyses: (filters: { ticket_id?: string; provider?: string; mode?: string; limit?: number }) => {
     const params = new URLSearchParams()
     for (const [key, value] of Object.entries(filters)) if (value) params.set(key, String(value))
-    return request<Analysis[]>(`/triage/analyses?${params}`)
+    return request<Analysis[]>(`/api/triage/analyses?${params}`)
   },
 }

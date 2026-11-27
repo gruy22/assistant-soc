@@ -2,7 +2,10 @@
 
 import json
 import re
+import threading
 import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from functools import cache
 from pathlib import Path
 from typing import Literal
@@ -26,6 +29,15 @@ FAST_INSTRUCTIONS = (
     "sans explication ni actions."
 )
 FAST_MAX_TOKENS = 12
+
+# Appels simultanés d'une analyse en lot. Ollama sur CPU traite un appel à la fois : en envoyer
+# plusieurs ne fait que créer une file d'attente et favorise ses erreurs 500 intermittentes.
+# Gemini : 4, son débit est de toute façon régulé dans clients.gemini().
+DEFAULT_WORKERS = {"phi4": 1, "qwen": 1}
+
+
+def workers_for(provider: str) -> int:
+    return DEFAULT_WORKERS.get(provider, 4)
 
 
 class UnknownTicket(LookupError):
@@ -61,3 +73,37 @@ def analyse_ticket(ticket_id: str, provider: str, mode: Mode) -> dict:
     answer = call(prompt, FAST_INSTRUCTIONS if fast else None, None, FAST_MAX_TOKENS if fast else None)
     duration_s = round(time.perf_counter() - start, 1)
     return db.add_analysis(ticket_id, provider, model, mode, extract_severity(answer), answer, duration_s)
+
+
+def analyse_or_error(ticket_id: str, provider: str, mode: Mode) -> dict:
+    """Comme analyse_ticket, mais renvoie l'erreur au lieu de la lever (pour les analyses en lot)."""
+    try:
+        row = analyse_ticket(ticket_id, provider, mode)
+        return {"id": ticket_id, "severity": row["severity"], "answer": row["answer"]}
+    except Exception as exc:
+        return {"id": ticket_id, "severity": "ERREUR", "error": f"Erreur {provider} : {type(exc).__name__} : {exc}"}
+
+
+def run_batch(
+    provider: str,
+    mode: Mode,
+    tickets: list[dict],
+    on_result: Callable[[dict], None] | None = None,
+    stop: threading.Event | None = None,
+) -> list[dict]:
+    """Analyse les tickets en parallèle, dans le processus de l'API ; `on_result` est appelé après
+    chaque ticket. Si `stop` est déclenché, les tickets pas encore lancés sont abandonnés."""
+    results = []
+    with ThreadPoolExecutor(max_workers=workers_for(provider)) as pool:
+        futures = [pool.submit(analyse_or_error, t["id"], provider, mode) for t in tickets]
+        for future in as_completed(futures):
+            if future.cancelled():
+                continue
+            result = future.result()
+            results.append(result)
+            if on_result:
+                on_result(result)
+            if stop and stop.is_set():
+                for f in futures:
+                    f.cancel()
+    return results

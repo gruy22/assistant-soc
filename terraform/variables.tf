@@ -48,26 +48,44 @@ variable "gemini_rpm" {
   }
 }
 
-variable "api_port" {
-  description = "Port de la VM sur lequel l'API est publiée"
+variable "app_port" {
+  description = "Port de la VM sur lequel l'application est publiée (frontend nginx ; l'API passe par /api)"
   type        = number
-  default     = 8000
+  default     = 80
 }
 
-variable "image_name" {
+variable "network_name" {
+  description = "Réseau Docker privé entre le frontend et l'API"
+  type        = string
+  default     = "assistant-soc"
+}
+
+variable "api_image_name" {
   description = "Nom de l'image Docker de l'API"
   type        = string
   default     = "assistant-soc-api"
+}
+
+variable "api_container_name" {
+  description = "Nom du conteneur de l'API"
+  type        = string
+  default     = "assistant-soc-api"
+}
+
+variable "frontend_image_name" {
+  description = "Nom de l'image Docker du frontend"
+  type        = string
+  default     = "assistant-soc-frontend"
+}
+
+variable "frontend_container_name" {
+  description = "Nom du conteneur du frontend"
+  type        = string
+  default     = "assistant-soc-frontend"
 }
 
 variable "data_volume_name" {
   description = "Volume Docker de la base SQLite des analyses (persistant entre les déploiements)"
   type        = string
   default     = "assistant-soc-data"
-}
-
-variable "container_name" {
-  description = "Nom du conteneur de l'API"
-  type        = string
-  default     = "assistant-soc-api"
 }

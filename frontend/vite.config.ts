@@ -2,8 +2,8 @@ import { Agent } from 'node:http'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type ProxyOptions } from 'vite'
 
-// En dev, les appels d'API sont relayés vers l'API locale : le navigateur ne voit qu'un
-// seul domaine, donc pas de configuration CORS. En prod, FastAPI sert le build (même domaine).
+// En dev, les appels /api sont relayés vers l'API locale : le navigateur ne voit qu'un seul
+// domaine, donc pas de configuration CORS. En prod, nginx fait le même relais (voir nginx.conf).
 //
 // Connexions maintenues (keep-alive) : par défaut le relais envoie « Connection: close », et
 // uvicorn sous Windows coupe alors environ une connexion sur deux (ECONNRESET). Les connexions
@@ -20,9 +20,7 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 5173,
     proxy: {
-      '/playground': api,
-      '/triage': api,
-      '/health': api,
+      '/api': api,
     },
   },
 })

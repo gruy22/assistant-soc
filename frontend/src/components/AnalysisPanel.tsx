@@ -10,7 +10,7 @@ interface Data {
 }
 
 const fetchData = async (): Promise<Data> => {
-  const [state, summary] = await Promise.all([api.analysisState(), api.summary()])
+  const [state, summary] = await Promise.all([api.batchState(), api.summary()])
   return { state, summary }
 }
 

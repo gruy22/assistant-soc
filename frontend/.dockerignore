@@ -1,0 +1,7 @@
+# Contexte de build du frontend (frontend/Dockerfile) : les dépendances sont réinstallées par
+# npm ci et le build refait dans l'image.
+node_modules
+dist
+*.log
+.env
+.env.*

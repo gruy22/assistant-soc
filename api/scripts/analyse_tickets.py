@@ -1,9 +1,9 @@
 """Analyse les tickets de data/tickets.json avec un LLM et compte les tickets par sévérité.
 
-Chaque ticket est envoyé à l'endpoint POST /triage de l'API (qui doit tourner) : l'analyse est
-enregistrée dans la base de l'API visée (dev ou prod). Les tickets déjà analysés avec le même
-fournisseur dans le même mode sont ignorés, sauf avec --tout.
-Le playground utilise aussi ce script (fonction `run_analysis`) pour ses boutons d'analyse.
+Client HTTP de l'API : chaque ticket est envoyé à POST /api/triage (l'API doit tourner), qui
+enregistre l'analyse dans la base de l'API visée (dev ou prod). Les tickets déjà analysés avec le
+même fournisseur dans le même mode sont ignorés, sauf avec --tout.
+Contre la prod, viser le frontend, qui relaie /api : --url http://192.168.116.50
 
 Usage (depuis api/) :
     uv run python scripts/analyse_tickets.py --provider gemini
@@ -25,13 +25,10 @@ from pathlib import Path
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from triage import load_tickets  # noqa: E402
+from triage import load_tickets, workers_for  # noqa: E402
 
 SEVERITIES = ["HIGH", "MEDIUM", "LOW", "INCERTITUDE"]
 TIMEOUT_S = 600
-# Ollama sur CPU traite un appel à la fois : en envoyer plusieurs ne fait que créer une file
-# d'attente et favorise ses erreurs 500 intermittentes.
-DEFAULT_WORKERS = {"phi4": 1, "qwen": 1}
 
 
 def parse_args() -> argparse.Namespace:
@@ -50,7 +47,7 @@ def analyse(client: httpx.Client, url: str, provider: str, ticket: dict, fast: b
     """Fait analyser un ticket par l'API et renvoie sa sévérité (ou l'erreur)."""
     payload = {"ticket_id": ticket["id"], "provider": provider, "mode": "rapide" if fast else "complet"}
     try:
-        response = client.post(f"{url}/triage", json=payload)
+        response = client.post(f"{url}/api/triage", json=payload)
         data = response.json()
         if response.is_error:
             return {"id": ticket["id"], "severity": "ERREUR", "error": data.get("detail", response.text)}
@@ -62,7 +59,7 @@ def analyse(client: httpx.Client, url: str, provider: str, ticket: dict, fast: b
 def already_analysed(url: str, provider: str, fast: bool) -> set[str]:
     """Tickets déjà analysés dans la base de l'API visée, pour ce fournisseur et ce mode."""
     params = {"provider": provider, "mode": "rapide" if fast else "complet"}
-    return set(httpx.get(f"{url}/triage/analysed", params=params, timeout=30).raise_for_status().json())
+    return set(httpx.get(f"{url}/api/triage/analysed", params=params, timeout=30).raise_for_status().json())
 
 
 def run_analysis(
@@ -78,9 +75,9 @@ def run_analysis(
 
     Si `stop` est déclenché, les tickets pas encore envoyés sont abandonnés.
     `fast` : mode rapide, seule la sévérité est demandée au modèle.
-    `workers` : appels simultanés ; par défaut DEFAULT_WORKERS[provider], sinon 4.
+    `workers` : appels simultanés ; par défaut triage.workers_for(provider).
     """
-    workers = workers or DEFAULT_WORKERS.get(provider, 4)
+    workers = workers or workers_for(provider)
     results = []
     with httpx.Client(timeout=TIMEOUT_S) as client, ThreadPoolExecutor(max_workers=workers) as pool:
         futures = [pool.submit(analyse, client, url, provider, t, fast) for t in tickets]
@@ -101,7 +98,7 @@ def main() -> None:
     args = parse_args()
     tickets = load_tickets(args.limit)
 
-    providers = httpx.get(f"{args.url}/playground/providers").json()
+    providers = httpx.get(f"{args.url}/api/providers").json()
     if args.provider not in providers:
         raise SystemExit(f"Fournisseur inconnu : {args.provider} (disponibles : {', '.join(providers)})")
 
@@ -113,7 +110,7 @@ def main() -> None:
         tickets = pending
     print(f"{len(tickets)} tickets à analyser avec {args.provider} ({providers[args.provider]}), "
           f"mode {'rapide' if args.rapide else 'complet'}, "
-          f"{args.workers or DEFAULT_WORKERS.get(args.provider, 4)} appel(s) simultané(s)"
+          f"{args.workers or workers_for(args.provider)} appel(s) simultané(s)"
           + (f", {skipped} déjà analysé(s) ignoré(s) (--tout pour les refaire)" if skipped else "") + "\n")
 
     done = 0

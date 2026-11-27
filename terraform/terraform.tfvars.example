@@ -10,5 +10,5 @@ gemini_api_key = ""
 # vm_user              = "vagrant"
 # ssh_private_key_path = "../vagrant/.vagrant/machines/default/vmware_desktop/private_key"
 # ollama_url           = "http://192.168.116.1:11434"
-# api_port             = 8000
+# app_port             = 80    # port de la VM pour l'application
 # gemini_rpm           = 15    # requêtes Gemini par minute (offre gratuite : 15)

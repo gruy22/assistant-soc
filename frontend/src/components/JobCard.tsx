@@ -44,7 +44,7 @@ export function JobCard({ name, model, job, ticketsTotal, groups, onChange }: Pr
     const estimate = per ? ` (environ ${formatDuration(Math.round(per * n))} d'après la dernière analyse)` : ''
     const skipText = skipAnalysed ? ', sans ceux déjà analysés' : ', y compris ceux déjà analysés'
     if (!confirm(`Analyser les ${n} premier(s) ticket(s) avec ${name} en mode ${mode}${skipText}${estimate} ?`)) return
-    await act(() => api.startAnalysis(name, { limit: n, mode, skip_analysed: skipAnalysed }))
+    await act(() => api.startBatch(name, { limit: n, mode, skip_analysed: skipAnalysed }))
   }
 
   const act = async (call: () => Promise<unknown>) => {
@@ -100,7 +100,7 @@ export function JobCard({ name, model, job, ticketsTotal, groups, onChange }: Pr
               type="button"
               className="danger"
               disabled={job?.status === 'stopping'}
-              onClick={() => act(() => api.stopAnalysis(name))}
+              onClick={() => act(() => api.stopBatch(name))}
             >
               Arrêter
             </button>
