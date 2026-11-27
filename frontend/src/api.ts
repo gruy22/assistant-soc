@@ -89,6 +89,7 @@ export interface Stats {
     common: number
     same: number
     matrix: Record<string, Record<string, number>>
+    disagreements: { ticket_id: string; a: string; b: string }[] // les plus grands écarts d'abord
   }[]
 }
 

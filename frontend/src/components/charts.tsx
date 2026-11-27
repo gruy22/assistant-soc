@@ -59,40 +59,6 @@ export function SeverityBar({
   )
 }
 
-/** Barre de progression fine : rempli = fait, piste = reste. */
-export function Meter({ value, max, label, bind }: { value: number; max: number; label: string; bind: Bind }) {
-  return (
-    // bind() pose aussi le libellé accessible (aria-label)
-    <div className="meter" role="img" {...bind(label)}>
-      <div style={{ width: `${max ? (value / max) * 100 : 0}%` }} />
-    </div>
-  )
-}
-
-/** Barres horizontales d'une seule série (une couleur), valeur au bout. */
-export function HBars({ rows, unit, bind }: { rows: { label: string; value: number }[]; unit: string; bind: Bind }) {
-  const max = Math.max(...rows.map((r) => r.value), 0)
-  return (
-    <div className="hbars">
-      {rows.map((r) => (
-        <div key={r.label} className="hbar-row">
-          <span className="hbar-label">{r.label}</span>
-          <div className="hbar-track">
-            <div
-              className="hbar"
-              style={{ width: `${max ? Math.max((r.value / max) * 100, 0.5) : 0}%` }}
-              {...bind(`${r.label} : ${r.value} ${unit}`)}
-            />
-            <span className="hbar-value">
-              {r.value} {unit}
-            </span>
-          </div>
-        </div>
-      ))}
-    </div>
-  )
-}
-
 /** Vue tableau (équivalent accessible de chaque graphique), repliée par défaut. */
 export function DataTable({ head, rows }: { head: string[]; rows: (string | number)[][] }) {
   return (

@@ -5,7 +5,7 @@ Interface React (React 19, Vite 8, TypeScript), identité « poste de veille de 
 - **Tri** (accueil) : le nombre de tickets graves à traiter, le lancement d'un tri en lot (modèle, profondeur « Sévérité seule » ou « Analyse détaillée », nombre de tickets, tickets déjà triés passés) avec suivi en direct, et la liste « À traiter en priorité ».
 - **Assistant** : dialogue avec un modèle (gemini, phi4, qwen), trois exemples d'alertes, mémoire des 3 derniers échanges.
 - **Historique** : toutes les analyses enregistrées, filtrables par ticket, modèle, profondeur et sévérité.
-- **Tableau de bord** : chiffres clés, sévérités par modèle et par catégorie, fausses alertes connues, accord entre modèles, vitesse et avancement (`GET /api/triage/stats`). Graphiques en CSS sans bibliothèque, chacun avec sa vue tableau.
+- **Tableau de bord** (`GET /api/triage/stats`) : une phrase de synthèse, puis trois questions. « Quel modèle croire ? » : une fiche par modèle. « Quels incidents sont graves ? » : part classée HIGH par catégorie. « Où les modèles ne sont-ils pas d'accord ? » : tickets à revoir, cliquables. Graphiques en CSS sans bibliothèque, chacun avec sa vue tableau.
 
 Un clic sur un ticket (Tri, Historique) ouvre un panneau latéral avec son contenu et toutes ses analyses (Échap pour fermer). La barre latérale affiche l'état des modèles (`GET /api/providers/status`, toutes les 30 s).
 

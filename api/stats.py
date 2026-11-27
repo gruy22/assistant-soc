@@ -13,6 +13,10 @@ from triage import load_tickets
 
 GroupKey = tuple[str, str]  # (provider, mode)
 
+# Rang des sévérités pour classer les désaccords (HIGH contre LOW = écart maximal).
+# INCERTITUDE et NON RECONNUE n'ont pas de rang : leurs désaccords passent après.
+_RANK = {"HIGH": 3, "MEDIUM": 2, "LOW": 1}
+
 
 def _group(provider: str, mode: str, model: str) -> dict:
     return {"provider": provider, "mode": mode, "model": model, "analysed": 0, "severities": {}}
@@ -86,23 +90,30 @@ def compute(mode: str | None = None) -> dict:
 
 def _agreement(by_ticket: dict[str, dict[GroupKey, str]], keys: list[GroupKey]) -> list[dict]:
     """Pour chaque paire de fournisseurs dans le même mode : tickets communs, accords,
-    et tableau croisé des sévérités (sévérité de A -> sévérité de B -> nombre)."""
+    tableau croisé des sévérités (sévérité de A -> sévérité de B -> nombre) et liste
+    des tickets en désaccord (les plus grands écarts d'abord)."""
     pairs = []
     for a, b in combinations(keys, 2):
         if a[1] != b[1]:  # on ne compare que des analyses faites dans le même mode
             continue
-        common = [(sev[a], sev[b]) for sev in by_ticket.values() if a in sev and b in sev]
+        common = [(tid, sev[a], sev[b]) for tid, sev in by_ticket.items() if a in sev and b in sev]
         if not common:
             continue
         matrix: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
-        for sa, sb in common:
+        for _, sa, sb in common:
             matrix[sa][sb] += 1
+        # Tickets à revoir : les plus grands écarts d'abord, puis par numéro
+        disagreements = sorted(
+            ({"ticket_id": tid, "a": sa, "b": sb} for tid, sa, sb in common if sa != sb),
+            key=lambda d: (-abs(_RANK.get(d["a"], 0) - _RANK.get(d["b"], 0)) if d["a"] in _RANK and d["b"] in _RANK else 0, d["ticket_id"]),
+        )
         pairs.append({
             "mode": a[1],
             "a": a[0],
             "b": b[0],
             "common": len(common),
-            "same": sum(1 for sa, sb in common if sa == sb),
+            "same": sum(1 for _, sa, sb in common if sa == sb),
             "matrix": {sa: dict(row) for sa, row in matrix.items()},
+            "disagreements": disagreements,
         })
     return pairs
