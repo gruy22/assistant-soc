@@ -14,6 +14,7 @@ Les clés API sont lues dans les variables d'environnement (chargées depuis le 
 
 import os
 import threading
+import time
 from collections.abc import Callable
 
 import httpx
@@ -37,8 +38,11 @@ OLLAMA_URL = os.getenv("OLLAMA_HOST", "http://127.0.0.1:11434")
 # Exécution locale, parfois lente sur CPU
 OLLAMA_TIMEOUT_S = 300
 # Sous Windows, Ollama renvoie parfois 500 alors que la génération a réussi
-# (« health resp: ... wsarecv: An existing connection was forcibly closed ») : on réessaie.
-OLLAMA_ATTEMPTS = 2
+# (« health resp: ... wsarecv: An existing connection was forcibly closed »), notamment juste
+# après le chargement d'un modèle : on réessaie après une courte pause (une nouvelle tentative
+# immédiate échouait aussi).
+OLLAMA_ATTEMPTS = 3
+OLLAMA_RETRY_DELAY_S = 2
 
 # Mémoire de conversation courte : 3 derniers échanges (question + réponse)
 HISTORY_MAX_MESSAGES = 6
@@ -140,6 +144,7 @@ def _ollama_chat(
         response = httpx.post(f"{OLLAMA_URL}/api/chat", json=payload, timeout=OLLAMA_TIMEOUT_S)
         if response.status_code < 500 or attempt == OLLAMA_ATTEMPTS:
             break
+        time.sleep(OLLAMA_RETRY_DELAY_S)
     if response.is_error:
         raise RuntimeError(f"Ollama a répondu {response.status_code} : {_ollama_error(response)}")
     return response.json()["message"]["content"]
