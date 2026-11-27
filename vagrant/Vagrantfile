@@ -67,4 +67,35 @@ Vagrant.configure("2") do |config|
     lvextend -r -l +100%FREE "$(findmnt -n -o SOURCE /)" || true
     df -h /
   SHELL
+
+  # DNS fixe : le DNS du NAT VMware relaie vers celui de Windows (Quad9, 9.9.9.9), qui refuse
+  # de résoudre registry-1.docker.io (« Query refused ») : docker pull échouait. dhcpcd garde
+  # l'adresse IP en DHCP (réservation .50) mais ne réécrit plus /etc/resolv.conf.
+  config.vm.provision "shell", name: "dns", inline: <<-SHELL
+    set -eu
+    grep -q "^nohook resolv.conf" /etc/dhcpcd.conf 2>/dev/null || echo "nohook resolv.conf" >> /etc/dhcpcd.conf
+    printf "nameserver 1.1.1.1\\nnameserver 8.8.8.8\\n" > /etc/resolv.conf
+    getent hosts registry-1.docker.io
+  SHELL
+
+  # Docker Engine depuis le dépôt officiel de Docker (procédure « Install Docker Engine on Debian »),
+  # avec les plugins buildx et compose. L'utilisateur vagrant peut lancer docker sans sudo.
+  config.vm.provision "shell", name: "docker", inline: <<-SHELL
+    set -eu
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    apt-get install -y -qq ca-certificates curl >/dev/null
+    install -m 0755 -d /etc/apt/keyrings
+    curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
+    chmod a+r /etc/apt/keyrings/docker.asc
+    . /etc/os-release
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian $VERSION_CODENAME stable" \
+      > /etc/apt/sources.list.d/docker.list
+    apt-get update -qq
+    apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin >/dev/null
+    systemctl enable --now docker
+    usermod -aG docker vagrant
+    docker --version
+    docker compose version
+  SHELL
 end
