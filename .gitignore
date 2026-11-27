@@ -53,3 +53,6 @@ var/
 *.db
 *.db-wal
 *.db-shm
+
+# Notes locales de Claude Code (poste de développement, jamais publiées)
+CLAUDE.local.md
